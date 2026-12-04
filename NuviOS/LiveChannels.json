@@ -1,0 +1,2153 @@
+{
+ "version": 1,
+ "channels": [
+  {
+   "id": "ABCNews.au",
+   "name": "ABC News",
+   "group": "News",
+   "country": "AU",
+   "logo": "https://i.imgur.com/BrW7gk8.png",
+   "url": "https://abc-news-dmd-streams-1.akamaized.net/out/v1/701126012d044971b3fa89406a440133/index.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "AccuWeatherNOW.us",
+   "name": "AccuWeather NOW",
+   "group": "News",
+   "country": "US",
+   "logo": "https://i.imgur.com/M8wbVYK.png",
+   "url": "https://cdn-ue1-prod.tsv2.amagi.tv/linear/amg00684-accuweather-accuweather-plex/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "AfricanewsEnglish.fr",
+   "name": "Africanews English",
+   "group": "News",
+   "country": "FR",
+   "logo": "https://a.jsrdn.com/hls/22886/africanews/extras/1080_logo.png",
+   "url": "https://cdn-euronews.akamaized.net/live/eds/africanews-en/25049/index.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "AlJazeera.qa",
+   "name": "Al Jazeera English",
+   "group": "News",
+   "country": "QA",
+   "logo": "https://dtil.tmsimg.com/assets/s159135_ld_h15_aa.png?lock=720x540",
+   "url": "https://live-hls-apps-aje-fa.getaj.net/AJE/index.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "ArirangTV.kr",
+   "name": "Arirang TV",
+   "group": "News",
+   "country": "KR",
+   "logo": "https://i.imgur.com/kk2MdNC.png",
+   "url": "https://amdlive-ch01-ctnd-com.akamaized.net/arirang_1ch/smil:arirang_1ch.smil/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "BloombergOriginals.us",
+   "name": "Bloomberg Originals",
+   "group": "News",
+   "country": "US",
+   "logo": "https://jiotvimages.cdn.jio.com/dare_images/images/Bloomberg_Originals.png",
+   "url": "https://e96a7526.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWV1X0Jsb29tYmVyZ09yaWdpbmFsc19ITFM/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "BloombergTV.us",
+   "name": "Bloomberg TV",
+   "group": "News",
+   "country": "US",
+   "logo": "https://i.imgur.com/OuogLHx.png",
+   "url": "https://d8975dc3.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/U2Ftc3VuZy1nYl9CbG9vbWJlcmdUVlBsdXNfSExT/playlist.m3u8",
+   "quality": "2160p"
+  },
+  {
+   "id": "CBSNews247.us",
+   "name": "CBS News 24/7",
+   "group": "News",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b0/CBS_News_247_logo.svg/960px-CBS_News_247_logo.svg.png",
+   "url": "https://cbsn-us-vtt.cbsnstream.cbsnews.com/out/v1/ef868690d34144509eda696884bf1619/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "CGTN.cn",
+   "name": "CGTN",
+   "group": "News",
+   "country": "CN",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Estrella_TV_Logo_2020.png/500px-Estrella_TV_Logo_2020.png",
+   "url": "https://amg00405-rakutentv-cgtn-rakuten-i9tar.amagi.tv/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "CNNInternational.us",
+   "name": "CNN International",
+   "group": "News",
+   "country": "US",
+   "logo": "https://i.imgur.com/dfxefQw.png",
+   "url": "https://d2sybdl23b9psq.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-bocx3i7bjz0dg/CNNFAST_GB.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "CNNOriginals.us",
+   "name": "CNN Originals",
+   "group": "News",
+   "country": "US",
+   "logo": "https://provider-static.plex.tv/epg/cms/production/f351d697-1e1f-4e7d-86c7-5995698e593f/CNN_Originals_ChannelLogo_Dark_1500x1000_2025_-_Grace_Hartwig.png",
+   "url": "https://amg01918-cnnus-amg01918c2-vizio-us-9192.playouts.now.amagi.tv/playlist/amg01918-cnnus-cnnoriginals-vizious/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "DW.de",
+   "name": "DW",
+   "group": "News",
+   "country": "DE",
+   "logo": "https://i.imgur.com/MNKkgfa.png",
+   "url": "https://dwamdstream103.akamaized.net/hls/live/2015526/dwstream103/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "EuronewsEnglish.fr",
+   "name": "Euronews English",
+   "group": "News",
+   "country": "FR",
+   "logo": "https://a.jsrdn.com/hls/22886/euronews/extras/1080_logo.png",
+   "url": "https://cdn-euronews.akamaized.net/live/eds/euronews-en/25002/index.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "FoxBusinessNetwork.us",
+   "name": "Fox Business Network",
+   "group": "News",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8a/Fox_Business.svg/960px-Fox_Business.svg.png",
+   "url": "https://247preview.foxbusiness.com/hls/live/2020026/fbnv3preview/primary.m3u8",
+   "quality": "480p"
+  },
+  {
+   "id": "France24.fr",
+   "name": "France 24 English",
+   "group": "News",
+   "country": "FR",
+   "logo": "https://dtil.tmsimg.com/assets/s159111_ld_h15_aa.png?lock=720x540",
+   "url": "https://live.france24.com/hls/live/2037218-b/F24_EN_HI_HLS/master_5000.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "i24NEWSEnglishWorld.il",
+   "name": "i24NEWS English World",
+   "group": "News",
+   "country": "IL",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/79/LOGO_i24NEWS.png/960px-LOGO_i24NEWS.png",
+   "url": "https://hlspackager.akamaized.net/live/DB/i24_ENGLISH/HLS/i24_ENGLISH.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "LiveNOWfromFOX.us",
+   "name": "LiveNOW from FOX",
+   "group": "News",
+   "country": "US",
+   "logo": "https://i.imgur.com/1JnyzHv.png",
+   "url": "https://aka-live1050.delivery.roku.com/eaf7d889-16e0-4c14-a299-a2932df9f467/t2-origin/out/v1/live.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "LN24SA.za",
+   "name": "LN24SA",
+   "group": "News",
+   "country": "ZA",
+   "logo": "https://i.imgur.com/Hg5YTwu.png",
+   "url": "https://cdnstack.internetmultimediaonline.org/ln24/ln24.stream/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "NBCNewsNOW.us",
+   "name": "NBC News NOW",
+   "group": "News",
+   "country": "US",
+   "logo": "https://i.imgur.com/JZt2qh5.png",
+   "url": "https://d1si3n1st4nkgb.cloudfront.net/10502/88896001/hls/master.m3u8?ads.xumo_channelId=88896001",
+   "quality": "1080p"
+  },
+  {
+   "id": "Newsmax2.us",
+   "name": "Newsmax 2",
+   "group": "News",
+   "country": "US",
+   "logo": "https://i.imgur.com/iE1izWq.png",
+   "url": "https://amg00217-newsmax-newsmax-zeasn-022k9.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "NewsmaxTV.us",
+   "name": "Newsmax TV",
+   "group": "News",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Newsmax_logo.svg/960px-Newsmax_logo.svg.png",
+   "url": "https://nmx1ota.akamaized.net/hls/live/2107010/Live_1/index.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "NHKWorldJapan.jp",
+   "name": "NHK World-Japan",
+   "group": "News",
+   "country": "JP",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e3/PBS_Kids_logo_%282022%29.svg/960px-PBS_Kids_logo_%282022%29.svg.png",
+   "url": "https://masterpl.hls.nhkworld.jp/hls/w/live/smarttv.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "SABCNews.za",
+   "name": "SABC News",
+   "group": "News",
+   "country": "ZA",
+   "logo": "https://i.imgur.com/liLta8j.png",
+   "url": "https://sabconetanw.cdn.mangomolo.com/news/smil:news.stream.smil/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "ScrippsNews.us",
+   "name": "Scripps News",
+   "group": "News",
+   "country": "US",
+   "logo": "https://i.imgur.com/UfN6aAi.png",
+   "url": "https://aka-live1050.delivery.roku.com/a48b72c9-5755-4ede-9dac-9e51e4ca5cc8/t2-origin/out/v1/live.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TalkTV.uk",
+   "name": "TalkTV",
+   "group": "News",
+   "country": "GB",
+   "logo": "https://i.imgur.com/KxHWpQB.png",
+   "url": "https://488f4ce4.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfVGFsa19ITFM/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TRTWorld.tr",
+   "name": "TRT World",
+   "group": "News",
+   "country": "TR",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/TRT_World.svg/960px-TRT_World.svg.png",
+   "url": "https://tv-trtworld.medya.trt.com.tr/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "WION.in",
+   "name": "WION",
+   "group": "News",
+   "country": "IN",
+   "logo": "https://dtil.tmsimg.com/assets/s144087_ld_h15_aa.png?lock=720x540",
+   "url": "https://d7x8z4yuq42qn.cloudfront.net/index_7.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "FoxWeather.us",
+   "name": "Fox Weather",
+   "group": "Weather",
+   "country": "US",
+   "logo": "https://lh3.googleusercontent.com/_MLPVWviF17NG-_Wrd0M-nCTeBMBmimUp21LMqSfayg0UGbxQw8NQtk2R8pI3FAVHwdAcs67_5_hXQ",
+   "url": "https://amg00488-foxdigital-fox2sanfranciscoktvu-vizious-cshim.amagi.tv/playlist/amg00488-foxdigital-fox2sanfranciscoktvu-vizious/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "SkyNewsWeather.uk",
+   "name": "Sky News Weather",
+   "group": "Weather",
+   "country": "GB",
+   "logo": "https://pbs.twimg.com/profile_images/1604994875459518464/lGt2wEqM_400x400.jpg",
+   "url": "https://distro001-gb-hls1-prd.delivery.skycdp.com/easel_cdn/ngrp:weather_loop.stream_all/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TheWeatherChannel.us",
+   "name": "The Weather Channel",
+   "group": "Weather",
+   "country": "US",
+   "logo": "https://i.imgur.com/PIaNjfa.png",
+   "url": "https://twcprod-live.twc-tv.com/v1/manifest/b4d4d63a49309cc5140171fb2e92485c31be1e9e/DSP_6228e4760505741a116f1ba2_twcprod-live/6bf09ce5-366b-463c-b67e-c4b799f73c3f/4.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "WeatherNation.us",
+   "name": "WeatherNation",
+   "group": "Weather",
+   "country": "US",
+   "logo": "https://i.imgur.com/XP817GN.png",
+   "url": "https://aka-live1050.delivery.roku.com/90ba101a-eef0-4c48-b464-b5ef935b5dcb/t2-origin/out/v1/live.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "LoveNature.ca",
+   "name": "Love Nature",
+   "group": "Science",
+   "country": "CA",
+   "logo": "https://tv.lovenature.com/wp-content/uploads/2024/10/LoveNature2024_Logo_full_colour-copy.png",
+   "url": "https://pb-ehs1glsha1juy.akamaized.net/Love_Nature_4K.m3u8",
+   "quality": "2160p"
+  },
+  {
+   "id": "NatureTime.ca",
+   "name": "NatureTime",
+   "group": "Science",
+   "country": "CA",
+   "logo": "https://i.imgur.com/72JmyjM.png",
+   "url": "https://amg00090-blueantllc-lovenature-au-samsungau-wggcn.amagi.tv/playlist/amg00090-blueantllc-lovenature-au-samsungau/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "WildEarth.za",
+   "name": "WildEarth",
+   "group": "Science",
+   "country": "ZA",
+   "logo": "https://i.imgur.com/Vhv5gjN.png",
+   "url": "https://dqga3jatxofgx.cloudfront.net/WildEarth.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "beINSPORTSXTRA.us",
+   "name": "beIN SPORTS XTRA",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.ibb.co/HT49GPmB/XTRA-2.png",
+   "url": "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "CricketGold.au",
+   "name": "Cricket Gold",
+   "group": "Sports",
+   "country": "AU",
+   "logo": "https://resources.cricket-australia.pulselive.com/cricket-australia/photo/2025/07/25/836eddae-4329-4542-ad17-dcd37e9d951a/Cricket-Gold-1920x1080_noBG.png",
+   "url": "https://streams2.sofast.tv/ptnr-yupptv/title-cricketgold/v1/master/611d79b11b77e2f571934fd80ca1413453772ac7/b2048bb8-1686-4432-aa50-647245383e0c/manifest.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "EurovisionSport.uk",
+   "name": "Eurovision Sport",
+   "group": "Sports",
+   "country": "GB",
+   "logo": "https://images.ctfassets.net/2b1dkanupt14/1A1Z8Gcn2NkbJRzTjxuj6h/2c14436cdc5b78e746a256e9f0c11a70/eurovision-icon.png",
+   "url": "https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "FIFAPlus.uk",
+   "name": "FIFA+",
+   "group": "Sports",
+   "country": "GB",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/9/9c/FIFA%2B_%282025%29.svg",
+   "url": "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "FIFAPlusWomen.uk",
+   "name": "FIFA+ Women",
+   "group": "Sports",
+   "country": "GB",
+   "logo": "https://i.ibb.co/LhpwRm8V/GB3800009-F0-20251028-T010335-SQUARE.png",
+   "url": "https://cffda8ff.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/U2Ftc3VuZy1nYl9GSUZBUGx1c3dvbWVuX0hMUw/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "FightNetwork.ca",
+   "name": "Fight Network",
+   "group": "Sports",
+   "country": "CA",
+   "logo": "https://i.imgur.com/vlKPZHR.png",
+   "url": "https://a-cdn.klowdtv.com/live2/fight_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "FITE247.us",
+   "name": "FITE 24/7",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/ESV6qgH.png",
+   "url": "https://a-cdn.klowdtv.com/live2/fite247_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "FloHockey.us",
+   "name": "FloHockey",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://images.fubo.tv/channel-config-ui/station-logos/on-dark/flohockey-white.png",
+   "url": "https://amg02278-amg02278c2-flosports-worldwide-9916.playouts.now.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "FloRacing.us",
+   "name": "FloRacing",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://images.fubo.tv/channel-config-ui/station-logos/on-dark/floracing-white.png",
+   "url": "https://amg02278-amg02278c1-flosports-worldwide-7592.playouts.now.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "HorseCountryTV.uk",
+   "name": "Horse & Country TV",
+   "group": "Sports",
+   "country": "GB",
+   "logo": "https://i.imgur.com/1x6zYZr.png",
+   "url": "https://hnc-free-viewlift.amagi.tv/HNC_AUSTRALIA.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MUTV.uk",
+   "name": "MUTV",
+   "group": "Sports",
+   "country": "GB",
+   "logo": "https://d2n0069hmnqmmx.cloudfront.net/epgdata/1.0/newchanlogos/512/512/skychb1834.png",
+   "url": "https://fastly.live.brightcove.com/6374054671112/eu-west-1/6058004203001/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJob3N0IjoiYXplMnp5LmVncmVzcy55ODN1ZWIiLCJhY2NvdW50X2lkIjoiNjA1ODAwNDIwMzAwMSIsImVobiI6ImZhc3RseS5saXZlLmJyaWdodGNvdmUuY29tIiwiaXNzIjoiYmxpdmUtcGxheWJhY2stc291cmNlLWFwaSIsInN1YiI6InBhdGhtYXB0b2tlbiIsImF1ZCI6WyI2MDU4MDA0MjAzMDAxIl0sImp0aSI6IjYzNzQwNTQ2NzExMTIifQ.3FmuTna3DAmY7xlhK5fk6LMrosrtrR5VsU2QOgYO5y4/playlist-hls.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "NBCSportsNOW.us",
+   "name": "NBC Sports NOW",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/EzNf2Yx.png",
+   "url": "https://d4whmvwm0rdvi.cloudfront.net/10007/99993008/hls/master.m3u8?ads.xumo_channelId=99993008",
+   "quality": "1080p"
+  },
+  {
+   "id": "NHLNetwork.us",
+   "name": "NHL Network",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/UNZ8bef.png",
+   "url": "https://nhl-firetv.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "PGATour.us",
+   "name": "PGA Tour",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/J0TY9dG.png",
+   "url": "https://d11k1mnrgfposz.cloudfront.net/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "RallyTV.us",
+   "name": "Rally TV",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.postimg.cc/WtLq2C7c/logo-Rally-Tv1.png",
+   "url": "https://rally-tv-live.akamaized.net/hls/live/2117704/RallyTV-Pri/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "talkSPORT.uk",
+   "name": "talkSPORT",
+   "group": "Sports",
+   "country": "GB",
+   "logo": "https://upload.wikimedia.org/wikipedia/en/9/9d/Talksport_logo.png",
+   "url": "https://af7a8b4e.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfdGFsa1NQT1JUX0hMUw/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TennisChannel.us",
+   "name": "Tennis Channel",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/tsljAnY.png",
+   "url": "https://cdn-ue1-prod.tsv2.amagi.tv/linear/amg01444-tennischannelth-tennischannelnl-samsungnl/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "48Hours.us",
+   "name": "48 Hours",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://images.pluto.tv/channels/6299e5afdd5833000727e795/colorLogoPNG.png",
+   "url": "https://dai.google.com/linear/hls/event/JUr94WL2QAiVpGNHY5n5dA/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "AE.us",
+   "name": "A&E",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/A%26E_Network_logo.svg/960px-A%26E_Network_logo.svg.png",
+   "url": "https://cache0.wonvt.st/live/0c4r73315dt0we0fitn3j/master.m3u8",
+   "quality": "1080p",
+   "referrer": "https://tvnow.st",
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36 Edge/12.246"
+  },
+  {
+   "id": "ABCTVPlus.au",
+   "name": "ABC TV Plus",
+   "group": "Entertainment",
+   "country": "AU",
+   "logo": "https://upload.wikimedia.org/wikipedia/en/thumb/0/0f/ABC_TV_Plus_logo_2021.svg/500px-ABC_TV_Plus_logo_2021.svg.png",
+   "url": "https://c.mjh.nz/abc-tv-plus.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "AntiquesRoadshowUK.us",
+   "name": "Antiques Roadshow UK",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/rKWLv48.png",
+   "url": "https://bbc-antiquesroadshowuk-1-us.roku.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "AtHomewithFamilyHandyman.us",
+   "name": "At Home with Family Handyman",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/WfKlGbX.png",
+   "url": "https://4279a62a.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fQXRIb21ld2l0aEZhbWlseUhhbmR5bWFuX0hMUw/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "BarkTV.us",
+   "name": "Bark TV",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://images.squarespace-cdn.com/content/v1/6a233007201fda6808a47ff9/f4f45cba-d340-4963-860a-37edaf91bc7f/BarkTV_Horizontal_Color.png",
+   "url": "https://bbb-barkt-streamstak.otteravision.com/bbb/barkt/barkt.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Buzzr.us",
+   "name": "Buzzr",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://d1yjjnpx0p53s8.cloudfront.net/styles/logo-thumbnail/s3/122019/buzzr-01.png?XpxREagj3UuXaSkmg8dIrgARuDpSggra&itok=lEDMDvuS",
+   "url": "https://buzzrota-ono.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Comet.us",
+   "name": "Comet",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQc6hGmj4N40DjDiiDJZpq30HWu-4NrgcQok8XOS6g_o1YI798ogZyxIxM9k4NvdUFU_98&usqp=CAU",
+   "url": "https://fast-channels.sinclairstoryline.com/COMET/index.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "DealorNoDeal.us",
+   "name": "Deal or No Deal",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/lZvNXA1.png",
+   "url": "https://amg00627-banijaygroup-dealornodeal-samsungau-si7xg.amagi.tv/playlist/amg00627-banijaygroup-dealornodeal-samsungau/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "DoctorWhoClassic.us",
+   "name": "Doctor Who Classic",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/JIqJQQM.png",
+   "url": "https://bbc-classicdrwho-1-us.roku.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "EntertainmentTonight.us",
+   "name": "Entertainment Tonight",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3f/Entertainment_Tonight_2021.svg/960px-Entertainment_Tonight_2021.svg.png",
+   "url": "https://enterbcef94b.airspace-cdn.cbsivideo.com/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "FearFactor.us",
+   "name": "Fear Factor",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/CIYnLWz.png",
+   "url": "https://amg00627-banijaygroup-fearfactor-samsungau-9vdod.amagi.tv/playlist/amg00627-banijaygroup-fearfactor-samsungau/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "GameShowCentral.us",
+   "name": "Game Show Central",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/Uuc5h1s.png",
+   "url": "https://d56be438.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fR2FtZVNob3dDZW50cmFsX0hMUw/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "GameShowNetwork.us",
+   "name": "Game Show Network",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Game_Show_Network_2018.svg/960px-Game_Show_Network_2018.svg.png",
+   "url": "https://a-cdn.klowdtv.com/live2/gsn_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Heartland.us",
+   "name": "Heartland",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/djCq2Z5.png",
+   "url": "https://2-fss-2.streamhoster.com/pl_120/201950-2724904-1/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "HomesUnderHammer.us",
+   "name": "Homes Under Hammer",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/P5Haaln.png",
+   "url": "https://all3media-homes-under-the-hammer-1-au.samsung.wurl.tv/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "ImpossibleQuizShow.us",
+   "name": "Impossible Quiz Show",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/9EWffqx.png",
+   "url": "https://bbc-impossible-1-us.roku.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "IONTV.us",
+   "name": "ION TV",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTiSmnYsts3yvFitiy9hspQUKgqp9mThaxVh0f4IDP12KZR52nEzg6UFmnycSjSJvA8kSA&usqp=CAU",
+   "url": "https://wurlewscripps.global.transmit.live/hls/68b9b0338cacd6fc468c222c/v1/scripps_ion_1/vizio_us/latest/main/hls/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "JohnnyCarsonTV.us",
+   "name": "Johnny Carson TV",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/KBTqpJ7.png",
+   "url": "https://vizioaaaa-johnnycarson-vizio-8fyqr.amagi.tv/playlist/vizioAAAA-johnnycarson-vizio/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "JudgeNosey.us",
+   "name": "Judge Nosey",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/S4r98AB.png",
+   "url": "https://amg00514-noseybaxterllc-realnosey-cineverse-tqbpv.amagi.tv/playlist/amg00514-noseybaxterllc-realnosey-cineverse/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MidsomerMurders.us",
+   "name": "Midsomer Murders",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/VFqfyfY.png",
+   "url": "https://all3media-midsomer-1-us.roku.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MrBeanLiveAction.uk",
+   "name": "Mr Bean Live Action",
+   "group": "Entertainment",
+   "country": "GB",
+   "logo": "https://d2yv6y0n3qsl5c.cloudfront.net/MBEANP/MrBeanLiveAction-LG_LOGO_800x200.png",
+   "url": "https://amg00627-amg00627c40-rakuten-uk-5725.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanpopupcc-rakutenuk/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MST3K.us",
+   "name": "Mystery Science Theater 3000",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/2LSdcga.png",
+   "url": "https://mst3k-roku.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MysteryTV.us",
+   "name": "Mystery TV",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/K4gwstM.png",
+   "url": "https://aenetworks-mysterytv-rakuten.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "PetsTV.us",
+   "name": "Pets.TV",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/qPqQmYo.png",
+   "url": "https://a-cdn.klowdtv.com/live2/petstv_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "RakutenViki.us",
+   "name": "Rakuten Viki",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/pbyd1g2.png",
+   "url": "https://fd18f1cadd404894a31a3362c5f319bd.mediatailor.us-east-1.amazonaws.com/v1/master/04fd913bb278d8775298c26fdca9d9841f37601f/RakutenTV-eu_RakutenViki-1/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "RedBullTV.at",
+   "name": "Red Bull TV",
+   "group": "Entertainment",
+   "country": "AT",
+   "logo": "https://i.postimg.cc/8c78JM28/image.png",
+   "url": "https://db34cc6127ac459db55cab5f97cd66b9.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-680-WORBAUENFAST-WHALETVPLUS/680/whaletvplus/hls/master/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "SABC1.za",
+   "name": "SABC 1",
+   "group": "Entertainment",
+   "country": "ZA",
+   "logo": "https://i.imgur.com/G8OXWe4.png",
+   "url": "https://sabconeta.cdn.mangomolo.com/sabc1/smil:sabc1.stream.smil/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "SABC3.za",
+   "name": "SABC 3",
+   "group": "Entertainment",
+   "country": "ZA",
+   "logo": "https://i.imgur.com/eEhLk1D.png",
+   "url": "https://sabctreta.cdn.mangomolo.com/sabc3/smil:sabc3.stream.smil/master.m3u8",
+   "quality": "576i"
+  },
+  {
+   "id": "StoriesbyAMC.us",
+   "name": "Stories by AMC",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/QJtwJoS.png",
+   "url": "https://amc-amcpresents-1-us.xumo.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Survivor.us",
+   "name": "Survivor",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/Zz9SgY8.png",
+   "url": "https://amg00627-banijaygroup-surviour-uk-samsunguk-uyz22.amagi.tv/playlist/amg00627-banijaygroup-survivor-samsunguk/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Tastemade.us",
+   "name": "Tastemade",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/xP7Ehn8.png",
+   "url": "https://tastemade-tdint-rakuten.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TheBobRossChannel.us",
+   "name": "The Bob Ross Channel",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": null,
+   "url": "https://wurlcineverse.global.transmit.live/hls/678863ef58870f59fceabf94/v1/cinedigm_entertainment_corp_thebobrosschannel_1/vizio_us/latest/main/hls/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TheConners.us",
+   "name": "The Conners",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://provider-static.plex.tv/epg/cms/production/3acd803e-a5e3-430c-a34e-508123d2bd95/TheConners_1500x1000_Logo_Dark.png",
+   "url": "https://aegis-cloudfront-1.tubi.video/e08080ff-3d87-4d9e-a156-91554fd2e39b/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TheGrahamNortonShow.uk",
+   "name": "The Graham Norton Show",
+   "group": "Entertainment",
+   "country": "GB",
+   "logo": "https://image.tmdb.org/t/p/w500/xZkWYamzlT6nFu9MI2Rr6NkjedX.png",
+   "url": "https://amg00654-itv-amg00654c35-rakuten-gb-7598.playouts.now.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "ThisOldHouse.us",
+   "name": "This Old House",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/nrVLyE6.png",
+   "url": "https://thisoldhouse-2-us.roku.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TinyHouseNation.us",
+   "name": "Tiny House Nation",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/ai1P06C.png",
+   "url": "https://42bea5f2.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fVGlueUhvdXNlTmF0aW9uX0hMUw/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TopGear.uk",
+   "name": "Top Gear",
+   "group": "Entertainment",
+   "country": "GB",
+   "logo": "https://i.imgur.com/S6Su6QH.png",
+   "url": "https://amg00793-amg00793c5-vizio-us-2666.playouts.now.amagi.tv/playlist/amg00793-bbcstudios-bbctopgear8minother-vizious/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TrueCrime.uk",
+   "name": "True Crime",
+   "group": "Entertainment",
+   "country": "GB",
+   "logo": "https://i.imgur.com/LK2NFst.png",
+   "url": "https://b6cca454.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/U2Ftc3VuZy1nYl9UcnVlQ3JpbWVVS2Zyb21DQlNSZWFsaXR5X0hMUw/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "UndercoverBossGlobal.us",
+   "name": "Undercover Boss Global",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/O9lwu23.png",
+   "url": "https://all3media-international-undercoverboss-1-au.samsung.wurl.tv/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "UnsolvedMysteries.us",
+   "name": "Unsolved Mysteries",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/De3khrX.png",
+   "url": "https://d31z96rdrmwfsp.cloudfront.net/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "WipeoutXtra.us",
+   "name": "Wipeout Xtra",
+   "group": "Entertainment",
+   "country": "US",
+   "logo": "https://i.imgur.com/UDeCRW1.png",
+   "url": "https://amg00627-banijaygroup-wipeoutxtraau-samsungau-ashbl.amagi.tv/playlist/amg00627-banijaygroup-wipeoutxtraau-samsungau/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "CaliforniaMusicChannel.us",
+   "name": "California Music Channel",
+   "group": "Music",
+   "country": "US",
+   "logo": "https://i.imgur.com/FyNot5W.png",
+   "url": "https://cmc-cmctv-cineverse.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "LIVExLIVE.us",
+   "name": "LIVExLIVE",
+   "group": "Music",
+   "country": "US",
+   "logo": "https://i.imgur.com/KFzEoed.png",
+   "url": "https://livestream.liveone.com/lc1/p1.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MovieMusicbyStingray.ca",
+   "name": "Movie Music by Stingray",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ2CSpCdAxnLpqebMLZh6h7vMPk6LYpdqkVHA&s",
+   "url": "https://lotus.stingray.com/manifest/cmusic-cme004-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Now70s.uk",
+   "name": "Now 70s",
+   "group": "Music",
+   "country": "GB",
+   "logo": "https://i.imgur.com/qiCCX5X.png",
+   "url": "https://lightning-now70s-rakuten.amagi.tv/hls/amagi_hls_data_rakutenAA-lightning-now70s-rakuten/CDN/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Now80s.uk",
+   "name": "Now 80s",
+   "group": "Music",
+   "country": "GB",
+   "logo": "https://i.imgur.com/YyPnMeB.png",
+   "url": "https://lightning-now80s-rakuten.amagi.tv/hls/amagi_hls_data_rakutenAA-lightning-now80s-rakuten/CDN/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Now90s00s.uk",
+   "name": "Now 90s00s",
+   "group": "Music",
+   "country": "GB",
+   "logo": "https://images.pluto.tv/channels/660c209e19ca71000846cf38/colorLogoPNG.png",
+   "url": "https://amg01076-amg01076c19-rakuten-gb-8653.playouts.now.amagi.tv/playlist/amg01076-lightning-now90s00s-rakutengb/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "NOWRock.uk",
+   "name": "NOW Rock",
+   "group": "Music",
+   "country": "GB",
+   "logo": "https://i.imgur.com/GuM4GnX.png",
+   "url": "https://lightning-now90s-rakuten.amagi.tv/hls/amagi_hls_data_rakutenAA-lightning-now90s-rakuten/CDN/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "QelloConcertsbyStingray.ca",
+   "name": "Qello Concerts by Stingray",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/IRyFTWq.png",
+   "url": "https://d39g1vxj2ef6in.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod-rakuten-stitched/master.m3u8?ads.xumo_channelId=88883052",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayCityscapes.ca",
+   "name": "Stingray Cityscapes",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRZlXPCl4ze9lr2DnadYazKxuyyEEWmgO1O1Q&s",
+   "url": "https://aka-live1050.delivery.roku.com/7572d640-7373-4137-8b14-a3afff395349/t2-origin/out/v1/live.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayClassicRock.ca",
+   "name": "Stingray Classic Rock",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/FBgu8yB.png",
+   "url": "https://lotus.stingray.com/manifest/ose-101ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayEverything80s.ca",
+   "name": "Stingray Everything '80s",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/6E3wYrb.png",
+   "url": "https://lotus.stingray.com/manifest/ose-128ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayFlashback70s.ca",
+   "name": "Stingray Flashback 70's",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/jf5C9QF.png",
+   "url": "https://lotus.stingray.com/manifest/ose-115ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayGreatestHits.ca",
+   "name": "Stingray Greatest Hits",
+   "group": "Music",
+   "country": "CA",
+   "logo": null,
+   "url": "https://d39g1vxj2ef6in.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod-rakuten-stitched/master.m3u8?ads.xumo_channelId=88883053",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayHitList.ca",
+   "name": "Stingray Hit List",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/lgpIwId.png",
+   "url": "https://d39g1vxj2ef6in.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod-rakuten-stitched/master.m3u8?ads.xumo_channelId=88883054",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayHotCountry.ca",
+   "name": "Stingray Hot Country",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/PZhxyIT.png",
+   "url": "https://lotus.stingray.com/manifest/ose-108ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayNaturescape.ca",
+   "name": "Stingray Naturescape",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/882kd90.png",
+   "url": "https://d39g1vxj2ef6in.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod-rakuten-stitched/master.m3u8?ads.xumo_channelId=88883056",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayNothinBut90s.ca",
+   "name": "Stingray Nothin' But 90s",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/Tq3I0po.png",
+   "url": "https://lotus.stingray.com/manifest/ose-142ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayPopAdult.ca",
+   "name": "Stingray Pop Adult",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/H2ugC9L.png",
+   "url": "https://lotus.stingray.com/manifest/ose-104ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayRememberthe80s.ca",
+   "name": "Stingray Remember the 80s",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/duwc8E8.png",
+   "url": "https://d39g1vxj2ef6in.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod-rakuten-stitched/master.m3u8?ads.xumo_channelId=88883071",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayRockAlternative.ca",
+   "name": "Stingray Rock Alternative",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/mt8ulVX.png",
+   "url": "https://lotus.stingray.com/manifest/ose-102ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingraySmoothJazz.ca",
+   "name": "Stingray Smooth Jazz",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/h1DsOzH.png",
+   "url": "https://lotus.stingray.com/manifest/ose-140ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayTheSpa.ca",
+   "name": "Stingray The Spa",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/ywAN923.png",
+   "url": "https://lotus.stingray.com/manifest/ose-122ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "StingrayTodaysKPop.ca",
+   "name": "Stingray Today's K-Pop",
+   "group": "Music",
+   "country": "CA",
+   "logo": "https://i.imgur.com/mMbntB5.png",
+   "url": "https://lotus.stingray.com/manifest/ose-317ads-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TheCountryNetwork.us",
+   "name": "The Country Network",
+   "group": "Music",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/en/d/dd/The_Country_Network_Logo.png",
+   "url": "https://a-cdn.klowdtv.com/live2/countrytv_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Totalmusic2000s.uk",
+   "name": "Totalmusic 2000s",
+   "group": "Music",
+   "country": "GB",
+   "logo": null,
+   "url": "https://cdn.global.elektamedia.com/live/c7eds/Totalmusic_00s/SA_LIVE_hls_enc/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TotalmusicConcerts.uk",
+   "name": "Totalmusic Concerts",
+   "group": "Music",
+   "country": "GB",
+   "logo": "https://static.elektamedia.com/ch/tmc_concerts.png",
+   "url": "https://cdn.global.elektamedia.com/live/c7eds/Totalmusic_Concerts/SA_LIVE_hls_enc/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TotalmusicDance.uk",
+   "name": "Totalmusic Dance",
+   "group": "Music",
+   "country": "GB",
+   "logo": "https://static.elektamedia.com/ch/tmc_dance.png",
+   "url": "https://cdn.global.elektamedia.com/live/c7eds/Totalmusic_Dance/SA_LIVE_hls_enc/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TraceAfrica.fr",
+   "name": "Trace Africa",
+   "group": "Music",
+   "country": "FR",
+   "logo": "https://i.imgur.com/kPUkoS7.png",
+   "url": "https://channels.trace.plus/Traceprod/AFRICA_FR_hd/index.m3u8",
+   "quality": "1080p",
+   "referrer": "https://trace.plus",
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+  },
+  {
+   "id": "TraceUK.uk",
+   "name": "Trace UK",
+   "group": "Music",
+   "country": "GB",
+   "logo": "https://a.jsrdn.com/hls/23073/trace-uk/logo_20240627_183320_70.png",
+   "url": "https://channels.trace.plus/Traceprod/UK_FAST_hd/index.m3u8",
+   "quality": "1080p",
+   "referrer": "https://trace.plus",
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+  },
+  {
+   "id": "TraceUrban.fr",
+   "name": "Trace Urban",
+   "group": "Music",
+   "country": "FR",
+   "logo": "https://i.imgur.com/DLIbUMx.png",
+   "url": "https://channels.trace.plus/Traceprod/URBAN_AFRIC_FR_hd/index.m3u8",
+   "quality": "1080p",
+   "referrer": "https://trace.plus",
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+  },
+  {
+   "id": "ABCKids.au",
+   "name": "ABC Kids",
+   "group": "Kids",
+   "country": "AU",
+   "logo": "https://static.wikia.nocookie.net/logopedia/images/2/29/ABC_Kids_%282020%29.svg/revision/latest/scale-to-width-down/512",
+   "url": "https://c.mjh.nz/abc-kids.m3u8",
+   "quality": null
+  },
+  {
+   "id": "BabySharkTV.us",
+   "name": "Baby Shark TV",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/SbBKr8L.png",
+   "url": "https://newidco-babysharktv-1-us.roku.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "BabyFirst.us",
+   "name": "BabyFirst",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/WxLHBwu.png",
+   "url": "https://cdn.fast.jwp.services/v1/channel/1_jB6940Ei_TvhvIHDL/manifest.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "CartoonCartoons.us",
+   "name": "Cartoon Cartoons",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://cartooncartoons.thatsoretro.com/logo",
+   "url": "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "HappyKids.us",
+   "name": "HappyKids",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/cPrUCFw.png",
+   "url": "https://dil9xdvretp0f.cloudfront.net/index.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "KartoonChannel.us",
+   "name": "Kartoon Channel!",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/1luzP3T.png",
+   "url": "https://lightning-fnf-samsungaus.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "LegoChannel.us",
+   "name": "Lego Channel",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/xePwW13.png",
+   "url": "https://dltiqboxjw21d.cloudfront.net/index.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MeTVToons.us",
+   "name": "MeTV Toons",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://imageio.forbes.com/specials-images/imageserve/66324b9df74b11c48a2f3be5/0x0.jpg?format=jpg&height=512&fit=bounds",
+   "url": "https://sr-live-weigel1.akamaized.net/out/v1/0d1dbf29e64e47bc991796cc24fbeb97/index_2.m3u8",
+   "quality": null
+  },
+  {
+   "id": "MoonbugKids.uk",
+   "name": "Moonbug Kids",
+   "group": "Kids",
+   "country": "GB",
+   "logo": "https://i.imgur.com/vZHtxQb.png",
+   "url": "https://moonbug-rokuus.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "NickJrClub.au",
+   "name": "Nick Jr Club",
+   "group": "Kids",
+   "country": "AU",
+   "logo": "https://images.pluto.tv/channels/5f121460b73ac6000719fbaf/colorLogoPNG_1748348856602.png",
+   "url": "https://i.mjh.nz/.r/10-nick-jr.m3u8",
+   "quality": null,
+   "userAgent": "otg/1.5.1 (AppleTv Apple TV 4; tvOS16.0; appletv.client) libcurl/7.58.0 OpenSSL/1.0.2o zlib/1.2.11 clib/1.8.56"
+  },
+  {
+   "id": "Nickelodeon.us",
+   "name": "Nickelodeon",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/E84jnP8.png",
+   "url": "https://cache0.wonvt.st/live/1ewxgzu023dos60vlh62k/master.m3u8",
+   "quality": null,
+   "referrer": "https://tvnow.st/",
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+  },
+  {
+   "id": "NickToons.au",
+   "name": "NickToons",
+   "group": "Kids",
+   "country": "AU",
+   "logo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/be/Nicktoons_Logo_2023.svg/1920px-Nicktoons_Logo_2023.svg.png",
+   "url": "https://i.mjh.nz/.r/10-nicktoons.m3u8",
+   "quality": null,
+   "userAgent": "otg/1.5.1 (AppleTv Apple TV 4; tvOS16.0; appletv.client) libcurl/7.58.0 OpenSSL/1.0.2o zlib/1.2.11 clib/1.8.56"
+  },
+  {
+   "id": "NickToons90s.au",
+   "name": "NickToons 90s",
+   "group": "Kids",
+   "country": "AU",
+   "logo": "https://images.pluto.tv/channels/64805525536e0c0008a19ca8/colorLogoPNG.png",
+   "url": "https://i.mjh.nz/.r/10-nicktoons-90s.m3u8",
+   "quality": null,
+   "userAgent": "otg/1.5.1 (AppleTv Apple TV 4; tvOS16.0; appletv.client) libcurl/7.58.0 OpenSSL/1.0.2o zlib/1.2.11 clib/1.8.56"
+  },
+  {
+   "id": "NinjaKidzTV.us",
+   "name": "Ninja Kidz TV",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/7EngqUi.png",
+   "url": "https://playworksdigital-ninjakidztv-1-us.vizio.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "PBSKidsAlaska.us",
+   "name": "PBS Kids Alaska",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/ambc9le.png",
+   "url": "https://livestream.pbskids.org/out/v1/94b88ad58fc14f84a9382341f1c00b82/akst.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "PBSKidsHawaii.us",
+   "name": "PBS Kids Hawaii",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/ambc9le.png",
+   "url": "https://livestream.pbskids.org/out/v1/aa31792fee094b24b09045483f04d150/hast.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "PBSKidsMountain.us",
+   "name": "PBS Kids Mountain",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/ambc9le.png",
+   "url": "https://livestream.pbskids.org/out/v1/3fe3030a2c8045a3932f4289d9eba3e6/mst.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "PBSKidsPacific.us",
+   "name": "PBS Kids Pacific",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/ambc9le.png",
+   "url": "https://livestream.pbskids.org/out/v1/11f2e6b73eaa4887b3746cb863960e79/pst.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "RetroCrush.us",
+   "name": "RetroCrush",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/M40b4YI.png",
+   "url": "https://linear-899.frequency.stream/dist/cineverse/899/hls/master/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "RyanandFriends.us",
+   "name": "Ryan and Friends",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/jcIprmt.png",
+   "url": "https://ryanandfriends-samsungau.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "SmurfTV.us",
+   "name": "Smurf TV",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://img.static-ottera.com/prod/tg/linear_channel/thumbnails/widescreen/EJIyYyBMkbW5UntSCAkGp-uLla7Z8KWHvDjyEqoOf3k.jpg",
+   "url": "https://stream.ads.ottera.tv/playlist.m3u8?network_id=4065",
+   "quality": "480p"
+  },
+  {
+   "id": "SonicTV.us",
+   "name": "Sonic TV",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/TKhRlrR.png",
+   "url": "https://stream-us-east-1.getpublica.com/playlist.m3u8?network_id=2260",
+   "quality": "720p"
+  },
+  {
+   "id": "SuperSimpleSongs.us",
+   "name": "Super Simple Songs",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/3k4F7O9.png",
+   "url": "https://janson-supersimplesongs-1-us.roku.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Teletubbies.uk",
+   "name": "Teletubbies",
+   "group": "Kids",
+   "country": "GB",
+   "logo": "https://i.imgur.com/J9iWjWL.png",
+   "url": "https://dv8lsrd8fecw9.cloudfront.net/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TheJungleBook.in",
+   "name": "The Jungle Book",
+   "group": "Kids",
+   "country": "IN",
+   "logo": "https://pash.ink/storage/uploads/JungleBook_Logo.png",
+   "url": "https://cc-4bhi5osabejc9.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-4bhi5osabejc9/junglebook.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "ThePetCollective.us",
+   "name": "The Pet Collective",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/yH7n2dF.png",
+   "url": "https://pb-jc9emctsujawo.akamaized.net/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "ToonTime.us",
+   "name": "Toon Time",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://static.wikia.nocookie.net/logofanon2/images/8/8c/ToonTime_%28Europe%29_%282004-2007%29.png/revision/latest?cb=20240424122956",
+   "url": "https://playout.vidiyo.com/api/v1/streams/m9a4ueygv2dtetpxmjicauwey8mn3e0c/playlist/1080p.m3u8",
+   "quality": "576p"
+  },
+  {
+   "id": "Tooncast.us",
+   "name": "Tooncast",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/3yXRbQy.png",
+   "url": "https://streaming.onnethn.com/TOONCAST/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "ToonGoggles.us",
+   "name": "ToonGoggles",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/JMnxswq.png",
+   "url": "https://amg01329-otterainc-toongoggles-samsungau-ad-4c.amagi.tv/playlist/amg01329-otterainc-toongoggles-samsungau/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TVOKids.ca",
+   "name": "TVOKids",
+   "group": "Kids",
+   "country": "CA",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d5/Tvokids-logo.svg/960px-Tvokids-logo.svg.png",
+   "url": "https://fastly.live.brightcove.com/6369851620112/us-east-1/15364602001/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJob3N0IjoicGZncmlmLmVncmVzcy50N2M3emwiLCJhY2NvdW50X2lkIjoiMTUzNjQ2MDIwMDEiLCJlaG4iOiJmYXN0bHkubGl2ZS5icmlnaHRjb3ZlLmNvbSIsImlzcyI6ImJsaXZlLXBsYXliYWNrLXNvdXJjZS1hcGkiLCJzdWIiOiJwYXRobWFwdG9rZW4iLCJhdWQiOlsiMTUzNjQ2MDIwMDEiXSwianRpIjoiNjM2OTg1MTYyMDExMiJ9.zRE6fD9JwdbNLUIK5zgvlTAvXCQ3HeeE5p0yH0Pd3-Q/playlist-hls.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TVSFamilyChannel.us",
+   "name": "TVS Family Channel",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/Y3EV3DL.png",
+   "url": "https://rpn.bozztv.com/gusa/gusa-TVSFamilyChannel/index.m3u8",
+   "quality": "360p"
+  },
+  {
+   "id": "WatchitKID.us",
+   "name": "Watch it KID!",
+   "group": "Kids",
+   "country": "US",
+   "logo": "https://i.imgur.com/YNx0j1b.png",
+   "url": "https://stream-us-east-1.getpublica.com/playlist.m3u8?network_id=2245",
+   "quality": "720p"
+  },
+  {
+   "id": "AFV.us",
+   "name": "AFV",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/TOB9vmW.png",
+   "url": "https://linear-1208.frequency.stream/mt/vizio/1208/hls/master/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "AlwaysFunnyVideos.us",
+   "name": "Always Funny Videos",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/vfdN5Xl.png",
+   "url": "https://linear-12.frequency.stream/mt/vizio/12/hls/master/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "CameraSmileTV.us",
+   "name": "Camera Smile TV",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/V5h4R83.png",
+   "url": "https://rpn.bozztv.com/gusa/gusa-camerasmile/index.m3u8",
+   "quality": "480p"
+  },
+  {
+   "id": "ComedyDynamics.us",
+   "name": "Comedy Dynamics",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/1lEvUOa.png",
+   "url": "https://linear-903.frequency.stream/dist/xumo/903/hls/master/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "ComedyTV.us",
+   "name": "Comedy.TV",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/KLfXnba.png",
+   "url": "https://a-cdn.klowdtv.com/live2/comedytv_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "DryBarComedyPlus.us",
+   "name": "Dry Bar Comedy+",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/3N2C60N.png",
+   "url": "https://drybar-drybarcomedy-1-au.samsung.wurl.tv/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "FailArmy.us",
+   "name": "FailArmy",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/VIpQJxL.png",
+   "url": "https://failarmy-international-it.samsung.wurl.tv/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "JustforLaughsGags.us",
+   "name": "Just for Laughs Gags",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/HjVEVMJ.png",
+   "url": "https://streams2.sofast.tv/ptnr-yupptv/title-JUST_FOR_LAUGHS_GAGS_YUPPTV/v1/master/611d79b11b77e2f571934fd80ca1413453772ac7/2790d143-5874-4146-bf91-9063c52b2f15/manifest.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "NBCComedyVault.us",
+   "name": "NBC Comedy Vault",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/nydZWwg.png",
+   "url": "https://xumo-xumoent-vc-105-z0vpm.fast.nbcuni.com/live/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "PeopleAreAwesome.us",
+   "name": "People Are Awesome",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/MsIx7Ax.png",
+   "url": "https://mumbai-edge.smartplaytv.in/PeopleAreAwesome/index.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "RiffTrax.us",
+   "name": "RiffTrax",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://i.imgur.com/hM4yKMn.png",
+   "url": "https://wurlrifftrax.global.transmit.live/hls/68222b9cbe836edbe6f39e74/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "SNLVault.us",
+   "name": "SNL Vault",
+   "group": "Comedy",
+   "country": "US",
+   "logo": "https://provider-static.plex.tv/epg/cms/production/712dae9e-9111-4bbc-8ea4-242e891ab5b3/snl-vault-fclogo-72-dpi-1500-x-1000-3-2-channel-logo-dark-plex-1.png",
+   "url": "https://d4whmvwm0rdvi.cloudfront.net/10007/99993017/hls/master.m3u8?ads.xumo_channelId=99993017",
+   "quality": "1080p"
+  },
+  {
+   "id": "AMCThrillers.us",
+   "name": "AMC Thrillers",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/EVD0aIt.png",
+   "url": "https://amc-rushbyamc-1-us.vizio.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Charge.us",
+   "name": "Charge!",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/1rxmu2u.png",
+   "url": "https://fast-channels.sinclairstoryline.com/CHARGE/index.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "CineSony.us",
+   "name": "Cine Sony",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/bZWoDTg.png",
+   "url": "https://a-cdn.klowdtv.com/live1/cine_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Cinevault80s.us",
+   "name": "Cinevault 80s",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/xaCyyDd.png",
+   "url": "https://gsn-cinevault-80s-2-us.roku.wurl.tv/playlist.m3u8",
+   "quality": "540p"
+  },
+  {
+   "id": "CinevaultWesterns.us",
+   "name": "Cinevault Westerns",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/K1W137J.png",
+   "url": "https://gsn-cinevault-westerns-2-us.roku.wurl.tv/playlist.m3u8",
+   "quality": "540p"
+  },
+  {
+   "id": "ClassicCinema.us",
+   "name": "Classic Cinema",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/FJoPnTb.png",
+   "url": "https://rpn.bozztv.com/gusa/gusa-classiccinema/index.m3u8",
+   "quality": "240p"
+  },
+  {
+   "id": "FilmRiseClassicTV.us",
+   "name": "FilmRise Classic TV",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://provider-static.plex.tv/epg/cms/production/028c779c-2a24-4782-a9e4-f66614e170df/FilmRise_ClassicTV_1500x1000_Dark_Logo.png",
+   "url": "https://d2tv4k5moji5m7.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-lu4pzh9l4b57p/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "FilmRiseWestern.us",
+   "name": "FilmRise Western",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://provider-static.plex.tv/epg/cms/production/924cac96-f0da-4eea-aab9-87c708a87f99/FilmRise_Western_1500x1000_Light_Logo.png",
+   "url": "https://dz05z8iljgvbe.cloudfront.net/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "FrightFlix.us",
+   "name": "FrightFlix",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/rgNQYAl.png",
+   "url": "https://stream-us-east-1.getpublica.com/playlist.m3u8?network_id=2229",
+   "quality": "720p"
+  },
+  {
+   "id": "GravitasMovies.us",
+   "name": "Gravitas Movies",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/H2hD4vT.png",
+   "url": "https://d6dg3ebeih71x.cloudfront.net/Gravitas_Movies.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "HallmarkMoviesMore.us",
+   "name": "Hallmark Movies & More",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://provider-static.plex.tv/epg/cms/production/29af70d1-d3ba-4a16-bc4d-bd99e7e7def4/hallmark-movies-and-more_color.png",
+   "url": "https://dbrb49pjoymg4.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod_default_xumo-ams-aws/master.m3u8?ads.xumo_channelId=99991709",
+   "quality": "1080p"
+  },
+  {
+   "id": "MadeInHollywood.us",
+   "name": "Made In Hollywood",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/p16HNIM.png",
+   "url": "https://connection3-ent-nz.samsung.wurl.tv/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "MagnificentMoviesNetwork.us",
+   "name": "Magnificent Movies Network",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/CXjo8kn.png",
+   "url": "https://mmn1.b-cdn.net/hls/MMN-HLS.m3u8",
+   "quality": null
+  },
+  {
+   "id": "Maxcine.us",
+   "name": "Maxcine",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://gia.tv/streams/pptv/208138.png",
+   "url": "https://183.giatvcdn.com/giatvplayout7/giatv-208138/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "MaxcineComedy.us",
+   "name": "Maxcine Comedy",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://gia.tv/streams/pptv/208730.png",
+   "url": "https://183.giatvcdn.com/giatvplayout7/giatv-208730/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "MaxcineFamily.us",
+   "name": "Maxcine Family",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://gia.tv/streams/pptv/208817.png",
+   "url": "https://183.giatvcdn.com/giatvplayout7/giatv-208817/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "MaxcineKids.us",
+   "name": "Maxcine Kids",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://gia.tv/streams/pptv/209909.png",
+   "url": "https://183.giatvcdn.com/giatvplayout7/giatv-209909/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Movies.us",
+   "name": "Movies!",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://static.moviestvnetwork.com/images/fran_modal/franchise_modal_marquee_wide_v2.jpg",
+   "url": "https://2-fss-2.streamhoster.com/pl_120/206858-4412962-1/playlist.m3u8",
+   "quality": "480p"
+  },
+  {
+   "id": "MovieSphere.us",
+   "name": "MovieSphere",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/0sfk3yp.png",
+   "url": "https://amg00353-lionsgatefilmsi-moviesphereaus-samsungau-7qzhf.amagi.tv/playlist/amg00353-lionsgatefilmsi-moviesphereaus-samsungau/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MovieSphereGold.us",
+   "name": "MovieSphere Gold",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/8/87/MovieSphere_Gold_2025_logo.svg",
+   "url": "https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01438-ewscrippscompan-ionmystery-tablo/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MyTimeMovieNetworkEast.us",
+   "name": "MyTime Movie Network East",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/HYgxPVQ.png",
+   "url": "https://appletree-mytimeau-samsung.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "ScaresbyShudder.us",
+   "name": "Scares by Shudder",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://www.bgr.com/bgr/entertainment/freevee-added-5-spooky-new-live-channels-just-in-time-for-halloween/Scares-by-Shudder.jpg",
+   "url": "https://aka-live1050.delivery.roku.com/bf4fff9b-e81f-4dcb-baaf-71b75e091599/t2-origin/out/v1/live.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "SonyMovies.us",
+   "name": "Sony Movies",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9b/Sony_Movies_Logo.svg/500px-Sony_Movies_Logo.svg.png",
+   "url": "https://a-cdn.klowdtv.com/live1/smc_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TheArchive.us",
+   "name": "The Archive",
+   "group": "Movies",
+   "country": "US",
+   "logo": null,
+   "url": "https://linear-1080.frequency.stream/dist/cineverse/1080/hls/master/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TheCarolBurnettShow.us",
+   "name": "The Carol Burnett Show",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/1a03FlX.png",
+   "url": "https://vizioaaaa-carol-burnett-vizio-xam92.amagi.tv/playlist/vizioAAAA-carol-burnett-vizio/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TimelessTV.us",
+   "name": "Timeless TV",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/bjcpeVH.png",
+   "url": "https://timelesstv1.b-cdn.net/hls/TimelessTV.m3u8",
+   "quality": null
+  },
+  {
+   "id": "TVSClassicMovies.us",
+   "name": "TVS Classic Movies",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/st1xMsw.png",
+   "url": "https://rpn.bozztv.com/gusa/gusa-tvsclassicmovies/index.m3u8",
+   "quality": "288p"
+  },
+  {
+   "id": "TVSDriveInMovie.us",
+   "name": "TVS Drive In Movie",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/OR9APjb.png",
+   "url": "https://rpn.bozztv.com/gusa/gusa-tvsdriveinmovie/index.m3u8",
+   "quality": "360p"
+  },
+  {
+   "id": "TVSNostalgiaMovies.us",
+   "name": "TVS Nostalgia Movies",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/w4fxiKi.png",
+   "url": "https://rpn.bozztv.com/gusa/gusa-tvsNostalgiaMovies/index.m3u8",
+   "quality": "480p"
+  },
+  {
+   "id": "TVSWesternMovie.us",
+   "name": "TVS Western Movie",
+   "group": "Movies",
+   "country": "US",
+   "logo": "https://i.imgur.com/dwr98qb.png",
+   "url": "https://rpn.bozztv.com/gusa/gusa-tvswesternmovies/index.m3u8",
+   "quality": "270p"
+  },
+  {
+   "id": "Atlas.us",
+   "name": "Atlas",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://whiplash.cc/assets/img/channels/atlas.png",
+   "url": "https://cdn.whiplash.cc/whiplash-atlas/index.m3u8",
+   "quality": "480p"
+  },
+  {
+   "id": "ClassicArtsShowcase.us",
+   "name": "Classic Arts Showcase",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/M6FFkc3.png",
+   "url": "https://classicarts.akamaized.net/hls/live/1024257/CAS/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "CourtTV.us",
+   "name": "Court TV",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/jOKA735.png",
+   "url": "https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01438-ewscrippscompan-courttv-tablo/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Create.us",
+   "name": "Create",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/gJX2K4F.png",
+   "url": "https://2-fss-1.streamhoster.com/pl_122/amlst:201814-2122456/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Dateline247.us",
+   "name": "Dateline 24/7",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/8mAJuut.png",
+   "url": "https://d1si3n1st4nkgb.cloudfront.net/10502/88896029/hls/master.m3u8?ads.xumo_channelId=88896029",
+   "quality": "1080p"
+  },
+  {
+   "id": "Getfactual.us",
+   "name": "Get.factual",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/4oVcjLd.png",
+   "url": "https://d1nhni5l2n8hjt.cloudfront.net/gf.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "HistoryHit.uk",
+   "name": "History Hit",
+   "group": "Documentary",
+   "country": "GB",
+   "logo": "https://i.imgur.com/ulHoqlP.png",
+   "url": "https://lds-timeline-rakuten.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "KnowledgeNetwork.ca",
+   "name": "Knowledge Network",
+   "group": "Documentary",
+   "country": "CA",
+   "logo": "https://i.imgur.com/VfofmZZ.png",
+   "url": "https://d1wal6k3d7ssin.cloudfront.net/out/v1/ea91db0906c847a4931b46a9ec36e77b/index.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "LawCrime.us",
+   "name": "Law & Crime",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://yt3.googleusercontent.com/CRP3YudPa55QypbDnIvuh3erLZTsn2HK8ESR-2fJFFiLJVf7US2CKQELCKK_UowmHA3wCjAdxg=s512-c-k-c0x00ffffff-no-rj",
+   "url": "https://a-cdn.klowdtv.com/live3/law_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "LovePets.ca",
+   "name": "Love Pets",
+   "group": "Documentary",
+   "country": "CA",
+   "logo": "https://lovepetstv.com/wp-content/uploads/2022/12/LovePets_Logo_SecondaryColor.png",
+   "url": "https://amg01576-blueskyeenterta-lovepetsemea-samsungse-ctamh.amagi.tv/playlist/amg01576-blueskyeenterta-lovepetsemea-samsungse/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MilitaryHistory.us",
+   "name": "Military History",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/S1SnpoA.png",
+   "url": "https://frndly.keralive.workers.dev/v1/master/840a24ccd7c75076211d060179b3ad0c64fdc6ca/militaryhistory_live_nr/ab44a8245afe413db1169317ee5cda08/index.m3u8?type=ae2",
+   "quality": "720p",
+   "referrer": "https://bhoomtv.org/",
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0 Win64 x64) AppleWebKit/537.36 (KHTML like Gecko) Chrome/154.0.0.0 Safari/537.36"
+  },
+  {
+   "id": "PBSKids.us",
+   "name": "PBS Kids",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/fg8c9WK.png",
+   "url": "https://livestream.pbskids.org/out/v1/14507d931bbe48a69287e4850e53443c/est.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Reelz.us",
+   "name": "Reelz",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/19/Reelz.svg/960px-Reelz.svg.png",
+   "url": "https://a-cdn.klowdtv.com/live2/reelz_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "ReelzFamousInfamous.us",
+   "name": "Reelz Famous & Infamous",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/czrTtNK.png",
+   "url": "https://linear-190.frequency.stream/mt/vizio/190/hls/master/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "UCTV.us",
+   "name": "UCTV",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/ehMz9T5.png",
+   "url": "https://59e8e1c60a2b2.streamlock.net/509/509.stream/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Unidentified.us",
+   "name": "Unidentified",
+   "group": "Documentary",
+   "country": "US",
+   "logo": "https://i.imgur.com/naYszow.jpg",
+   "url": "https://d3ify425qsio2d.cloudfront.net/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Wonder.uk",
+   "name": "Wonder",
+   "group": "Documentary",
+   "country": "GB",
+   "logo": "https://i.imgur.com/LquGNbh.png",
+   "url": "https://lds-wonder-rakuten.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "AKCTV.us",
+   "name": "AKC TV",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/XRTfoSp.png",
+   "url": "https://broadcast.blivenyc.com/speed/broadcast/22/desktop-playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "AKCTVMeettheBreeds.us",
+   "name": "AKC TV Meet the Breeds",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/66avgdk.png",
+   "url": "https://install.akctvcontrol.com/speed/broadcast/139/desktop-playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "AKCTVPuppies.us",
+   "name": "AKC TV Puppies",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/2nzRS60.png",
+   "url": "https://install.akctvcontrol.com/speed/broadcast/140/desktop-playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "BeachTVFloridaAlabama.us",
+   "name": "Beach TV Florida & Alabama",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/weypM9C.png",
+   "url": "https://5ed325193d4e1.streamlock.net:444/LiveTV/DTVHD/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "BeachTVKeyWestFloridaKeys.us",
+   "name": "Beach TV Key West & Florida Keys",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/XhDBdff.png",
+   "url": "https://5ed325193d4e1.streamlock.net:444/LiveTV/KTVHD/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "bonappetit.us",
+   "name": "bon appetit",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/YhFFxlE.png",
+   "url": "https://bonappetit-samsung.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "CookingPanda.us",
+   "name": "Cooking Panda",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/bhY0Zcs.png",
+   "url": "https://stream-us-east-1.getpublica.com/playlist.m3u8?network_id=46",
+   "quality": "576p"
+  },
+  {
+   "id": "DroneTV.us",
+   "name": "DroneTV",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.ibb.co/S71C9RJC/dronetv.webp",
+   "url": "https://airvuz-dronetv-1-us.ohlscdn.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "FunRoads.us",
+   "name": "Fun Roads",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/2Q6TENm.png",
+   "url": "https://stream-us-east-1.getpublica.com/playlist.m3u8?network_id=978",
+   "quality": "720p"
+  },
+  {
+   "id": "GustoTV.ca",
+   "name": "Gusto TV",
+   "group": "Lifestyle",
+   "country": "CA",
+   "logo": "https://i.imgur.com/swUX3hQ.png",
+   "url": "https://563f72af.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWV1X0d1c3RvVFZfSExT/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "HGTV.nz",
+   "name": "HGTV",
+   "group": "Lifestyle",
+   "country": "NZ",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/HGTV_US_Logo_2015.svg/960px-HGTV_US_Logo_2015.svg.png",
+   "url": "https://mediapackage-sky-hgtv-source.fullscreen.nz/index.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "IntheKitchen.us",
+   "name": "In the Kitchen",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/HrRUd6r.png",
+   "url": "https://qvc-amd-live.akamaized.net/hls/live/2034113/lsqvc4us/master.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "MonsterJam.us",
+   "name": "Monster Jam",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://images-1.rakuten.tv/storage/global-live-channel/translation/artwork/0734ee9d-7417-4f53-a092-e29d6e8146ee-width200-quality90.jpeg",
+   "url": "https://wurlspacemob.global.transmit.live/hls/6791101f0b2848c81efe74d7/v1/answermedia_monsterjam_1/vizio_us/latest/main/hls/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "MyDestinationTV.us",
+   "name": "MyDestination.TV",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/VJndl0m.png",
+   "url": "https://a-cdn.klowdtv.com/live2/mydestinationtv_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "NBCLXHome.us",
+   "name": "NBC LX Home",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/7/70/NBC_LX_Home_2023.svg",
+   "url": "https://plex-xumoent-ch485-e7l5l.fast.nbcuni.com/live/master_5.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "OutdoorAmerica.us",
+   "name": "Outdoor America",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/UKfimFD.png",
+   "url": "https://d1e354daam8g5r.cloudfront.net/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "OutsideTV.us",
+   "name": "Outside TV",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/0UMmG41.png",
+   "url": "https://outsidetv-firetv.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "RecipeTV.us",
+   "name": "Recipe.TV",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/HcL4a8z.png",
+   "url": "https://a-cdn.klowdtv.com/live2/recipetv_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TheDesignNetwork.us",
+   "name": "The Design Network",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/J5YJ3r3.png",
+   "url": "https://amg00441-amg00441c1-rakuten-us-6050.playouts.now.amagi.tv/playlist/amg00441-thedesignnetworkllcfast-thedesignnetwork-rakutenus/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TheJamieOliverChannel.us",
+   "name": "The Jamie Oliver Channel",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/4v93XUB.png",
+   "url": "https://d3i68hpvh19xjd.cloudfront.net/JamieOliver_GB.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TVSTravelNetwork.us",
+   "name": "TVS Travel Network",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/vSFf5Ce.png",
+   "url": "https://rpn.bozztv.com/gusa/gusa-tvstravel/index.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "WaypointTV.us",
+   "name": "Waypoint TV",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/9vvlJN9.png",
+   "url": "https://waypoint-waypointtv-firetv.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "ZenLIFEbyStingray.ca",
+   "name": "ZenLIFE by Stingray",
+   "group": "Lifestyle",
+   "country": "CA",
+   "logo": "https://www.stingray.com/wp-content/uploads/2023/12/stingray_zenlifebystingray_white.svg",
+   "url": "https://lotus.stingray.com/manifest/zenlife-zen001-montreal/samsungtvplus/master.m3u8",
+   "quality": "1080p"
+  }
+ ]
+}

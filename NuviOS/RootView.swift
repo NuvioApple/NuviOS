@@ -4,7 +4,7 @@ import SwiftUI
 /// The tabs along the bottom. `profile` is deliberately last so it lands in
 /// the trailing corner of the bar.
 enum RootTab: Hashable {
-    case home, movies, series, search, profile
+    case home, movies, series, search, live, profile
 }
 
 /// The last press on the shell's bar. A screen pushed inside a tab watches
@@ -92,6 +92,15 @@ struct RootView: View {
                     SearchScreen(model: model)
                         .measuringContentViewport()
                 }
+
+                // Live channels, Apple TV only for now: a bundled list of free
+                // streams that need no account, server or addon.
+                #if os(tvOS)
+                Tab("Live", systemImage: "dot.radiowaves.left.and.right", value: RootTab.live) {
+                    LiveTVScreen()
+                        .measuringContentViewport()
+                }
+                #endif
 
                 // The trailing tab, and the app's only profile control:
                 // tap for the profile and its settings, press and hold to

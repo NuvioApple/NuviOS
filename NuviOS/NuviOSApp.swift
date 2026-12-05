@@ -4,6 +4,11 @@ import SwiftUI
 struct NuviOSApp: App {
     @StateObject private var session = AppSession()
 
+    init() {
+        // Log lines should appear as they happen, even when stdout is a file.
+        setvbuf(stdout, nil, _IONBF, 0)
+    }
+
     #if os(iOS)
     // The player asks the app to turn sideways, and only the delegate can
     // answer the system's question about which orientations are allowed.

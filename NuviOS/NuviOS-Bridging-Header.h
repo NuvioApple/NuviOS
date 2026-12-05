@@ -14,3 +14,6 @@
 #if TARGET_OS_IOS
 #import "YTPlayerView.h"
 #endif
+
+// libtorrent, wrapped for Swift: peer-to-peer playback of torrent sources.
+#import "NVTorrent.h"

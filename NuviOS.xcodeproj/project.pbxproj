@@ -275,7 +275,7 @@
 			buildSettings = {
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = NuviOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = MZT889Z6FM;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -294,7 +294,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 2026.11.20;
+				MARKETING_VERSION = 2026.12.05;
 				PRODUCT_BUNDLE_IDENTIFIER = tv.nuvio.unofficial.nuviotvos;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
@@ -307,6 +307,82 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "NuviOS/NuviOS-Bridging-Header.h";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+								"HEADER_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/macos/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=macosx*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/macos/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				"HEADER_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/ios/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/ios/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				"HEADER_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/ios-sim/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/ios-sim/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				"HEADER_SEARCH_PATHS[sdk=appletvos*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/tvos/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=appletvos*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/tvos/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				"HEADER_SEARCH_PATHS[sdk=appletvsimulator*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/tvos-sim/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=appletvsimulator*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/tvos-sim/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++17";
+				OTHER_CPLUSPLUSFLAGS = (
+					"$(inherited)",
+					"-fexceptions",
+					"-DBOOST_ASIO_ENABLE_CANCELIO",
+					"-DBOOST_ASIO_NO_DEPRECATED",
+					"-DTORRENT_NO_DEPRECATE",
+					"-DTORRENT_USE_I2P=0",
+					"-DTORRENT_DISABLE_LOGGING",
+					"-DTORRENT_DISABLE_ENCRYPTION",
+				);
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				"TARGETED_DEVICE_FAMILY[sdk=appletv*]" = 3;
@@ -320,7 +396,7 @@
 			buildSettings = {
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = NuviOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = MZT889Z6FM;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -340,7 +416,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 2026.11.20;
+				MARKETING_VERSION = 2026.12.05;
 				PRODUCT_BUNDLE_IDENTIFIER = tv.nuvio.unofficial.nuviotvos;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
@@ -353,6 +429,82 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "NuviOS/NuviOS-Bridging-Header.h";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+								"HEADER_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/macos/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=macosx*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/macos/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				"HEADER_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/ios/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/ios/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				"HEADER_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/ios-sim/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/ios-sim/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				"HEADER_SEARCH_PATHS[sdk=appletvos*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/tvos/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=appletvos*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/tvos/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				"HEADER_SEARCH_PATHS[sdk=appletvsimulator*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/third_party/out/tvos-sim/include",
+					"$(SRCROOT)/third_party/boost_1_86_0",
+				);
+				"OTHER_LDFLAGS[sdk=appletvsimulator*]" = (
+					"$(inherited)",
+					"-L$(SRCROOT)/third_party/out/tvos-sim/lib",
+					"-ltorrent-rasterbar",
+					"-lc++",
+					"-framework",
+					SystemConfiguration,
+				);
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++17";
+				OTHER_CPLUSPLUSFLAGS = (
+					"$(inherited)",
+					"-fexceptions",
+					"-DBOOST_ASIO_ENABLE_CANCELIO",
+					"-DBOOST_ASIO_NO_DEPRECATED",
+					"-DTORRENT_NO_DEPRECATE",
+					"-DTORRENT_USE_I2P=0",
+					"-DTORRENT_DISABLE_LOGGING",
+					"-DTORRENT_DISABLE_ENCRYPTION",
+				);
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				"TARGETED_DEVICE_FAMILY[sdk=appletv*]" = 3;

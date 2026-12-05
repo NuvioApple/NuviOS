@@ -274,6 +274,192 @@ enum TorboxResolver {
         return .resolved(url: url, filename: file.name)
     }
 
+    /// Whether the viewer's Torbox account already holds this torrent. Nil when
+    /// there is no key or the answer didn't come — in which case the caller
+    /// does not use Torbox. Asking is read-only: nothing is added.
+    static func isCached(infoHash: String) async -> Bool? {
+        guard let key = await DebridCredentials.shared.key(for: .torbox) else { return nil }
+        let request = get("v1/api/torrents/checkcached", key: key, query: [
+            URLQueryItem(name: "hash", value: infoHash.lowercased()),
+            URLQueryItem(name: "format", value: "object"),
+            URLQueryItem(name: "list_files", value: "false")
+        ])
+        guard let (data, response) = try? await DebridResolver.session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if let hits = json["data"] as? [String: Any] { return !hits.isEmpty }
+        return false
+    }
+
+    /// Which of these torrents the account's Torbox already holds, asked in
+    /// bulk (read-only). Nil when there is no key or Torbox didn't answer.
+    static func cachedHashes(_ hashes: [String]) async -> Set<String>? {
+        guard let key = await DebridCredentials.shared.key(for: .torbox) else {
+            print("[torbox] cache check skipped: no Torbox key available")
+            return nil
+        }
+        var found = Set<String>()
+        var answered = false
+        let unique = Array(Set(hashes.map { $0.lowercased() }))
+        for start in stride(from: 0, to: unique.count, by: 40) {
+            let batch = unique[start..<min(start + 40, unique.count)]
+            let request = get("v1/api/torrents/checkcached", key: key, query: [
+                URLQueryItem(name: "hash", value: batch.joined(separator: ",")),
+                URLQueryItem(name: "format", value: "object"),
+                URLQueryItem(name: "list_files", value: "false")
+            ])
+            do {
+                let (data, response) = try await DebridResolver.session.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                guard status == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    print("[torbox] cache check batch failed: HTTP \(status) \(String(decoding: data.prefix(160), as: UTF8.self))")
+                    continue
+                }
+                answered = true
+                if let hits = json["data"] as? [String: Any] { found.formUnion(hits.keys.map { $0.lowercased() }) }
+            } catch {
+                print("[torbox] cache check batch error: \(error.localizedDescription)")
+            }
+        }
+        return answered ? found : nil
+    }
+
+    // MARK: Search (fallback when addons found no torrent)
+
+    /// Torbox's own index, used only when the addons came back with nothing
+    /// to play. Built to be a light user of the service:
+    ///
+    /// * one request per title, with cached-ness answered in that same
+    ///   request (no follow-up `checkcached`);
+    /// * answers kept for 15 minutes, and a repeat of an unanswered lookup is
+    ///   not sent again for 2 minutes;
+    /// * calls spaced at least 3 seconds apart;
+    /// * any 429/403/5xx pauses searching for 10 minutes — no retry loop;
+    /// * read-only: only torrents Torbox already holds are returned, and
+    ///   nothing is ever added to the account from here.
+    private actor SearchGuard {
+        static let shared = SearchGuard()
+        private var answers: [String: (at: Date, streams: [Stream])] = [:]
+        private var coolingUntil = Date.distantPast
+        private var lastCall = Date.distantPast
+        private var inFlight: [String: Task<[Stream], Never>] = [:]
+
+        func run(_ id: String, _ work: @escaping @Sendable () async -> (streams: [Stream], backOff: Bool)) async -> [Stream] {
+            if let hit = answers[id], Date().timeIntervalSince(hit.at) < (hit.streams.isEmpty ? 120 : 900) { return hit.streams }
+            if Date() < coolingUntil { return [] }
+            if let running = inFlight[id] { return await running.value }
+            let wait = 3 - Date().timeIntervalSince(lastCall)
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            lastCall = Date()
+            let task = Task<[Stream], Never> {
+                let (streams, backOff) = await work()
+                if backOff { self.cool() } else { self.remember(id, streams) }
+                return streams
+            }
+            inFlight[id] = task
+            let streams = await task.value
+            inFlight[id] = nil
+            return streams
+        }
+        private func cool() { coolingUntil = Date().addingTimeInterval(600) }
+        private func remember(_ id: String, _ streams: [Stream]) { answers[id] = (Date(), streams) }
+    }
+
+    /// Cached torrents for an IMDb title (`tt…`, or `tt…:season:episode`).
+    static func search(type: String, id: String) async -> [Stream] {
+        guard id.hasPrefix("tt"), let key = await DebridCredentials.shared.key(for: .torbox) else { return [] }
+        return await SearchGuard.shared.run(id) {
+            let parts = id.split(separator: ":").map(String.init)
+            var query = [
+                URLQueryItem(name: "metadata", value: "false"),
+                URLQueryItem(name: "check_cache", value: "true"),
+                URLQueryItem(name: "check_owned", value: "false"),
+                URLQueryItem(name: "search_user_engines", value: "false")
+            ]
+            if type == "series", parts.count >= 3 {
+                query.append(URLQueryItem(name: "season", value: parts[1]))
+                query.append(URLQueryItem(name: "episode", value: parts[2]))
+            }
+            var components = URLComponents(string: "https://search-api.torbox.app/torrents/imdb:\(parts[0])")!
+            components.queryItems = query
+            var request = URLRequest(url: components.url!)
+            request.timeoutInterval = 12
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            guard let (data, response) = try? await DebridResolver.session.data(for: request),
+                  let status = (response as? HTTPURLResponse)?.statusCode else { return ([], false) }
+            if status == 429 || status == 403 || status >= 500 { return ([], true) }
+            guard status == 200,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let list = (json["data"] as? [String: Any])?["torrents"] as? [[String: Any]] else { return ([], false) }
+            var streams: [Stream] = []
+            for item in list where (item["cached"] as? Bool) == true {
+                guard let hash = (item["hash"] as? String)?.lowercased(), !hash.isEmpty else { continue }
+                let name = (item["raw_title"] as? String) ?? (item["title"] as? String) ?? hash
+                let size = (item["size"] as? Int64) ?? Int64((item["size"] as? Int) ?? 0)
+                let sizeText = size > 0 ? "\n💾 " + ByteCountFormatter.string(fromByteCount: size, countStyle: .file) : ""
+                let blob: [String: Any] = ["name": "Torbox", "title": name + sizeText, "infoHash": hash]
+                guard let raw = try? JSONSerialization.data(withJSONObject: blob),
+                      var stream = try? JSONDecoder().decode(Stream.self, from: raw) else { continue }
+                var resolve = StreamClientResolve()
+                resolve.type = "debrid"
+                resolve.service = "torbox"
+                resolve.infoHash = hash
+                resolve.isCached = true
+                stream.clientResolve = resolve
+                stream.addonName = "Torbox"
+                streams.append(stream)
+                if streams.count >= 15 { break }
+            }
+            return (streams, false)
+        }
+    }
+
+    enum QueueResult { case queued, missingKey, failed }
+
+    /// Adds an uncached torrent to the viewer's own Torbox account so the
+    /// service fetches it. Only ever called after the viewer confirms: the
+    /// request shows up in their Torbox transfer history, and under Torbox's
+    /// terms they are responsible for what they add.
+    static func queue(_ resolve: StreamClientResolve) async -> QueueResult {
+        guard let magnet = resolve.magnet else { return .failed }
+        guard let key = await DebridCredentials.shared.key(for: .torbox) else { return .missingKey }
+        let created = await DebridResolver.send(
+            createTorrent(magnet: magnet, key: key, onlyIfCached: false),
+            as: Envelope<CreateData>.self
+        )
+        guard (200..<300).contains(created.status), created.value?.success != false else { return .failed }
+        return .queued
+    }
+
+    /// Like `queue`, but says in words what Torbox answered, for the loading screen.
+    static func queueReporting(_ resolve: StreamClientResolve) async -> (QueueResult, String) {
+        guard let magnet = resolve.magnet else { return (.failed, "no magnet to send") }
+        guard let key = await DebridCredentials.shared.key(for: .torbox) else {
+            return (.missingKey, "no Torbox key on this account")
+        }
+        let created = await DebridResolver.send(
+            createTorrent(magnet: magnet, key: key, onlyIfCached: false),
+            as: Envelope<CreateData>.self
+        )
+        if (200..<300).contains(created.status), created.value?.success != false { return (.queued, "added") }
+        let why = created.value?.error ?? "HTTP \(created.status)"
+        return (.failed, "Torbox refused it (\(why))")
+    }
+
+    /// Where the account's copy of a torrent stands, e.g. "downloading 34%".
+    static func progress(infoHash: String) async -> String? {
+        guard let key = await DebridCredentials.shared.key(for: .torbox) else { return nil }
+        let request = get("v1/api/torrents/mylist", key: key, query: [URLQueryItem(name: "bypass_cache", value: "true")])
+        guard let (data, _) = try? await DebridResolver.session.data(for: request),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = json["data"] as? [[String: Any]],
+              let item = list.first(where: { ($0["hash"] as? String)?.lowercased() == infoHash.lowercased() }) else { return nil }
+        let state = (item["download_state"] as? String) ?? "queued"
+        let fraction = (item["progress"] as? Double) ?? 0
+        return fraction > 0 && fraction < 1 ? "\(state) \(Int(fraction * 100))%" : state
+    }
+
     private static func get(_ path: String, key: String, query: [URLQueryItem]) -> URLRequest {
         var components = URLComponents(string: "\(base)/\(path)")!
         components.queryItems = query
@@ -285,7 +471,7 @@ enum TorboxResolver {
 
     /// The create endpoint takes multipart form data, which is three fields and
     /// a boundary rather than a dependency.
-    private static func createTorrent(magnet: String, key: String) -> URLRequest {
+    private static func createTorrent(magnet: String, key: String, onlyIfCached: Bool = true) -> URLRequest {
         var request = URLRequest(url: URL(string: "\(base)/v1/api/torrents/createtorrent")!)
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -297,7 +483,7 @@ enum TorboxResolver {
         var body = ""
         for (field, value) in [
             ("magnet", magnet),
-            ("add_only_if_cached", "true"),
+            ("add_only_if_cached", onlyIfCached ? "true" : "false"),
             ("allow_zip", "false")
         ] {
             body += "--\(boundary)\r\n"

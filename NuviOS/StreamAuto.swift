@@ -114,6 +114,16 @@ extension Stream {
         return .unknown
     }
 
+    /// The file size an addon prints on its row ("💾 1.4 GB"), in gigabytes.
+    var sizeGB: Double? {
+        let text = [name, title, description].compactMap { $0 }.joined(separator: " ")
+        guard let range = text.range(of: #"(\d+(?:[.,]\d+)?)\s*(GB|MB)"#, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        let match = String(text[range]).lowercased()
+        let number = match.filter { $0.isNumber || $0 == "." || $0 == "," }.replacingOccurrences(of: ",", with: ".")
+        guard let value = Double(number) else { return nil }
+        return match.contains("mb") ? value / 1024 : value
+    }
+
     /// Sources worth preferring at equal resolution.
     var qualityBonus: Double {
         let text = descriptor
@@ -449,7 +459,8 @@ final class StreamAutoSelector: ObservableObject {
         // ones only if nothing is marked; known-uncached ones never.
         // Dialling is itself a request: an uncached debrid link probed here
         // would start a download on the host, so unsafe rows are never probed.
-        let playable = Self.deduplicated(streams.filter { $0.isPlayable && $0.isSafeToStart })
+        // 480p and below is never worth starting, however fast it would be.
+        let playable = Self.deduplicated(streams.filter { $0.isPlayable && $0.isSafeToStart && $0.advertisedQuality != .sd })
         let ready = playable.filter { $0.cacheState == .ready }
         let unknown = playable.filter { $0.cacheState == .unknown }
         let candidates = (ready.isEmpty ? unknown : ready)
@@ -459,6 +470,10 @@ final class StreamAutoSelector: ObservableObject {
             return
         }
 
+        for c in candidates.prefix(6) {
+            print("[auto] claim \(Int(Self.claimScore(c))) seeds \(c.seeders.map(String.init) ?? "?") \(c.advertisedQuality.label) torrent \(c.isTorrentOnly) \(c.headline.prefix(60))")
+        }
+        print("[auto] \(candidates.count) candidates, \(candidates.filter(\.isTorrentOnly).count) torrent-only")
         status = .reaching(done: 0, total: candidates.count)
 
         job = Task { [weak self] in
@@ -587,9 +602,27 @@ final class StreamAutoSelector: ObservableObject {
 
     /// What the result claims about itself, before anything has been dialled.
     private static func claimScore(_ stream: Stream) -> Double {
-        Double(stream.advertisedQuality.desirability) * 100
+        // For a torrent the picture is the cheap part: 720p is as welcome as
+        // 1080p, and a big file only needs a faster swarm to keep playing.
+        Double(stream.isTorrentOnly && stream.advertisedQuality == .hd720 ? 5 : stream.advertisedQuality.desirability) * 100
+            - (stream.isTorrentOnly ? min(stream.sizeGB ?? 0, 12) * 60 : 0)
             + stream.qualityBonus
             - stream.qualityPenalty
+            + peerBonus(stream)
+    }
+
+    /// More peers, a better chance of a steady stream. For an ordinary source
+    /// this only breaks ties within a quality. A peer-to-peer torrent is
+    /// different: a 4K file with two peers never starts, so for those the
+    /// swarm leads — a well-seeded 1080p beats a starved 4K, and a swarm of
+    /// almost nobody is marked down hard.
+    private static func peerBonus(_ stream: Stream) -> Double {
+        guard stream.isTorrentOnly else { return min(Double(stream.seeders ?? 0), 500) / 10 }
+        // An addon that prints no count says nothing either way.
+        guard let known = stream.seeders else { return 0 }
+        let seeders = Double(known)
+        let swarm = min(seeders, 200) * 2
+        return seeders < 5 ? swarm - 200 : swarm
     }
 
     /// The claim, corrected by what the test found. Preference leads — 1080p
@@ -624,6 +657,7 @@ final class StreamAutoSelector: ObservableObject {
         var score = Double(min(effective.desirability, claimed.desirability)) * 100
         score += stream.qualityBonus
         score -= stream.qualityPenalty
+        score += Self.peerBonus(stream)
 
         // Untested sources sit just below tested ones of the same quality, so
         // a measured winner is preferred to an unmeasured maybe.

@@ -48,6 +48,12 @@ struct StreamClientResolve: Decodable, Equatable, Sendable {
         type?.lowercased() == "debrid" && debridService != nil && isCached == true
     }
 
+    /// An uncached Torbox torrent the viewer may choose to add to their own
+    /// account. Never done automatically — see `TorboxResolver.queue`.
+    var canQueueUncached: Bool {
+        type?.lowercased() == "debrid" && debridService == .torbox && isCached != true && magnet != nil
+    }
+
     /// The magnet to hand the service, built from the hash when the addon
     /// didn't spell one out.
     var magnet: String? {

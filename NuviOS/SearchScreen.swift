@@ -20,6 +20,13 @@ final class SearchViewModel: ObservableObject {
     @Published private(set) var isSearching = false
     @Published private(set) var hasSearched = false
     @Published private(set) var recents: [String] = []
+    /// Titles and people offered while typing, from TMDB.
+    @Published private(set) var suggestions: [TmdbHit] = []
+    private var suggestTask: Task<Void, Never>?
+
+    /// Where TMDB-found titles get their details from: they carry IMDb ids,
+    /// which Cinemeta answers for.
+    private static let metaBaseURL = "https://v3-cinemeta.strem.io"
 
     private let client = AddonClient()
     private let defaults: UserDefaults
@@ -32,7 +39,7 @@ final class SearchViewModel: ObservableObject {
 
     /// Debounced: a query fires 350ms after the last keystroke, so typing a
     /// title doesn't queue a fan-out per letter.
-    func search(_ query: String, sources: [SearchSource]) {
+    func search(_ query: String, sources: [SearchSource], tmdbKey: String = "") {
         task?.cancel()
 
         let trimmed = query.trimmed
@@ -47,14 +54,67 @@ final class SearchViewModel: ObservableObject {
         task = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
-            await self?.run(trimmed, sources: sources)
+            await self?.run(trimmed, sources: sources, tmdbKey: tmdbKey)
         }
     }
 
-    private func run(_ query: String, sources: [SearchSource]) async {
+    /// Autocomplete, a little quicker than the search itself.
+    func suggest(_ query: String, tmdbKey: String) {
+        suggestTask?.cancel()
+        let trimmed = query.trimmed
+        guard trimmed.count >= 2, !tmdbKey.isEmpty else {
+            suggestions = []
+            return
+        }
+        suggestTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            let found = await TmdbSearch.shared.suggestions(for: trimmed, key: tmdbKey)
+            guard !Task.isCancelled else { return }
+            self?.suggestions = found
+        }
+    }
+
+    private func run(_ query: String, sources: [SearchSource], tmdbKey: String) async {
+        // TMDB is asked at the same time as the addons. It knows people as
+        // well as titles, so its answers lead.
+        async let tmdbItems = TmdbSearch.shared.items(for: query, key: tmdbKey)
+        let addonResults = await fetch(query, sources: sources)
+        let fromTmdb = await tmdbItems.map { SearchResult(item: $0, addonBaseURL: Self.metaBaseURL) }
+        guard !Task.isCancelled else { return }
+
+        var seenIDs = Set<String>()
+        var merged = (fromTmdb + addonResults).filter { seenIDs.insert($0.id).inserted }
+
+        // "Heal by Princess of Wales" names the maker, which no catalog
+        // searches on. If nothing matched the title as typed, try just the
+        // part before "by".
+        if !merged.contains(where: { Self.relevance($0.item.name, to: query) <= 2 }),
+           let title = query.components(separatedBy: " by ").first?.trimmed,
+           title.count >= 2, title.caseInsensitiveCompare(query) != .orderedSame {
+            async let extraTmdb = TmdbSearch.shared.items(for: title, key: tmdbKey)
+            let extraAddons = await fetch(title, sources: sources)
+            let extra = await extraTmdb.map { SearchResult(item: $0, addonBaseURL: Self.metaBaseURL) } + extraAddons
+            guard !Task.isCancelled else { return }
+            var seen = Set(merged.map(\.id))
+            merged = extra.filter { seen.insert($0.id).inserted } + merged
+            merged = Self.ranked(merged, for: title)
+        } else {
+            merged = Self.ranked(merged, for: query)
+        }
+
+        results = merged
+        hasSearched = true
+        isSearching = false
+        remember(query)
+    }
+
+    /// Asks every searchable catalog, and returns the answers in the order the
+    /// catalogs are listed — not the order they happened to reply in.
+    private func fetch(_ query: String, sources: [SearchSource]) async -> [SearchResult] {
         let client = client
-        let found: [[SearchResult]] = await withTaskGroup(of: [SearchResult].self) { group in
-            for source in sources {
+        let found: [Int: [SearchResult]] = await withTaskGroup(of: (Int, [SearchResult]).self) { group in
+            for (index, source) in sources.enumerated() {
                 group.addTask {
                     let items = (try? await client.search(
                         baseURL: source.addonBaseURL,
@@ -62,30 +122,48 @@ final class SearchViewModel: ObservableObject {
                         catalogID: source.catalogID,
                         query: query
                     )) ?? []
-                    return items.map { SearchResult(item: $0, addonBaseURL: source.addonBaseURL) }
+                    return (index, items.map { SearchResult(item: $0, addonBaseURL: source.addonBaseURL) })
                 }
             }
-            var collected: [[SearchResult]] = []
-            for await batch in group { collected.append(batch) }
+            var collected: [Int: [SearchResult]] = [:]
+            for await (index, batch) in group { collected[index] = batch }
             return collected
         }
-
-        guard !Task.isCancelled else { return }
 
         // Addons overlap heavily — the same IMDb id comes back from several —
         // so the first answer for an id wins and the rest are dropped.
         var seen = Set<String>()
         var merged: [SearchResult] = []
-        for batch in found {
-            for result in batch where seen.insert(result.id).inserted {
+        for index in sources.indices {
+            for result in found[index] ?? [] where seen.insert(result.id).inserted {
                 merged.append(result)
             }
         }
+        return merged
+    }
 
-        results = merged
-        hasSearched = true
-        isSearching = false
-        remember(query)
+    /// 0 exact title, 1 starts with the query, 2 contains every word, 3 the rest.
+    private static func relevance(_ name: String, to query: String) -> Int {
+        func fold(_ text: String) -> String {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let title = fold(name), wanted = fold(query)
+        if title == wanted { return 0 }
+        if title.hasPrefix(wanted) { return 1 }
+        let words = wanted.split(separator: " ")
+        if !words.isEmpty, words.allSatisfy({ title.contains($0) }) { return 2 }
+        return 3
+    }
+
+    /// Best matches first; equally good ones keep their catalog order.
+    private static func ranked(_ results: [SearchResult], for query: String) -> [SearchResult] {
+        results.enumerated()
+            .sorted {
+                let a = relevance($0.element.item.name, to: query), b = relevance($1.element.item.name, to: query)
+                return a != b ? a < b : $0.offset < $1.offset
+            }
+            .map(\.element)
     }
 
     func clear() {
@@ -117,6 +195,7 @@ struct SearchScreen: View {
     @ObservedObject var model: HomeViewModel
     @StateObject private var search = SearchViewModel()
 
+    @EnvironmentObject private var tmdb: TmdbSettings
     @State private var query = ""
     @State private var selected: MetaSelection?
     @Environment(\.palette) private var palette
@@ -151,12 +230,38 @@ struct SearchScreen: View {
                 prompt: "Movies, series, people"
             )
             #endif
+            // Apple-style autocomplete: titles and people, completing the
+            // field with what was picked.
+            .searchSuggestions {
+                ForEach(search.suggestions) { hit in
+                    Label {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(hit.name)
+                            Text(Self.subtitle(for: hit))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: hit.kind == .person ? "person" : (hit.kind == .tv ? "tv" : "film"))
+                    }
+                    .searchCompletion(hit.name)
+                }
+            }
             .onChange(of: query) { _, new in
-                search.search(new, sources: model.searchSources)
+                search.search(new, sources: model.searchSources, tmdbKey: tmdb.effectiveAPIKey)
+                search.suggest(new, tmdbKey: tmdb.effectiveAPIKey)
             }
             .navigationDestination(item: $selected) { selection in
                 TitleDetail(selection: selection)
             }
+        }
+    }
+
+    private static func subtitle(for hit: TmdbHit) -> String {
+        switch hit.kind {
+        case .person: "Person"
+        case .movie: ["Movie", hit.year].compactMap { $0 }.joined(separator: " · ")
+        case .tv: ["Series", hit.year].compactMap { $0 }.joined(separator: " · ")
         }
     }
 

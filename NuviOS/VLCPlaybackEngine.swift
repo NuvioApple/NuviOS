@@ -261,7 +261,10 @@ extension VLCPlaybackEngine: VLCMediaPlayerDelegate {
     }
 
     nonisolated func mediaPlayerBufferingChanged(_ progress: Float) {
-        Task { @MainActor in delegate?.engine(self, isBuffering: progress < 100) }
+        // libvlc reports 0.0…1.0, with 1.0 meaning playback can proceed.
+        let percent = min(max(progress, 0), 1) * 100
+        TorrentPlayback.shared.setPlayerBuffer(percent)
+        Task { @MainActor in delegate?.engine(self, isBuffering: percent < 100) }
     }
 
     nonisolated func mediaPlayerTitleListChanged(_ aNotification: Notification) {

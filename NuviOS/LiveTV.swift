@@ -54,7 +54,8 @@ final class LiveTVStore: ObservableObject {
     @Published private(set) var failed = false
     /// Now/next listings by channel id, from the bundled `LiveGuide.json`.
     /// A channel with no entry is simply "Live".
-    private(set) var guide: [String: [LiveProgramme]] = [:]
+    @Published private(set) var guide: [String: [LiveProgramme]] = [:]
+    private var guideGenerated: Double = 0
     @Published private(set) var recents: [String] = UserDefaults.standard.stringArray(forKey: "liveRecents") ?? []
 
     var all: [LiveChannel] { groups.flatMap(\.channels) }
@@ -94,8 +95,41 @@ final class LiveTVStore: ObservableObject {
         loadGuide()
     }
 
+    /// Where the refreshed guide lives: a scheduled GitHub Action rebuilds it
+    /// every few hours, so the app is never stuck with the listings it shipped with.
+    private static let guideURL = URL(string: "https://raw.githubusercontent.com/NuvioApple/NuviOS/main/NuviOS/LiveGuide.json")!
+    private static var cacheURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("LiveGuide.json")
+    }
+
+    /// Starts from the newer of the bundled and the last downloaded guide, then
+    /// fetches a fresh one in the background.
     private func loadGuide() {
-        struct File: Decodable { let programmes: [String: [[Item]]] }
+        var best: (generated: Double, guide: [String: [LiveProgramme]])?
+        if let url = Bundle.main.url(forResource: "LiveGuide", withExtension: "json"),
+           let data = try? Data(contentsOf: url) { best = Self.parseGuide(data) }
+        if let data = try? Data(contentsOf: Self.cacheURL), let cached = Self.parseGuide(data),
+           cached.generated > (best?.generated ?? 0) { best = cached }
+        if let best { guide = best.guide; guideGenerated = best.generated }
+        Task { await refreshGuide() }
+    }
+
+    /// Downloads the latest guide if it is newer than the one on screen.
+    func refreshGuide() async {
+        var request = URLRequest(url: Self.guideURL)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 20
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let fresh = Self.parseGuide(data), fresh.generated > guideGenerated
+        else { return }
+        try? data.write(to: Self.cacheURL, options: .atomic)
+        guide = fresh.guide
+        guideGenerated = fresh.generated
+    }
+
+    private static func parseGuide(_ data: Data) -> (generated: Double, guide: [String: [LiveProgramme]])? {
+        struct File: Decodable { let generated: Double; let programmes: [String: [[Item]]] }
         enum Item: Decodable {
             case n(Double), s(String)
             init(from d: Decoder) throws {
@@ -103,11 +137,8 @@ final class LiveTVStore: ObservableObject {
                 if let v = try? c.decode(Double.self) { self = .n(v) } else { self = .s(try c.decode(String.self)) }
             }
         }
-        guard let url = Bundle.main.url(forResource: "LiveGuide", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode(File.self, from: data)
-        else { return }
-        guide = file.programmes.mapValues { rows in
+        guard let file = try? JSONDecoder().decode(File.self, from: data) else { return nil }
+        let guide = file.programmes.mapValues { rows in
             let shows: [LiveProgramme] = rows.compactMap { r in
                 guard r.count >= 3, case .n(let s) = r[0], case .n(let e) = r[1], case .s(let t) = r[2] else { return nil }
                 var image: URL?
@@ -123,6 +154,7 @@ final class LiveTVStore: ObservableObject {
             }
             return clean
         }
+        return (file.generated, guide)
     }
 }
 
@@ -182,7 +214,7 @@ struct LiveTVScreen: View {
                 .padding(.top, 100)
             }
         }
-        .task { store.loadIfNeeded() }
+        .task { store.loadIfNeeded(); await store.refreshGuide() }
         .onReceive(tick) { now = $0 }
         .platformPlayerCover(item: $playing) { request in
             NuvioPlayerScreen(request: request)

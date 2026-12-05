@@ -323,6 +323,10 @@ struct Stream: Decodable, Identifiable, Equatable {
     let externalURL: String?
     let ytID: String?
     let infoHash: String?
+    /// Which file inside the torrent, and the trackers an addon lists for it
+    /// (`tracker:udp://…` and `dht:<hash>` entries) — used for P2P playback.
+    let fileIdx: Int?
+    let sources: [String]?
     let name: String?
     let title: String?
     let description: String?
@@ -333,7 +337,7 @@ struct Stream: Decodable, Identifiable, Equatable {
     /// client to ask the debrid service for the download itself. See
     /// `StreamClientResolve` — this is the shape that cannot go stale, because
     /// the address is minted at the moment of playing.
-    let clientResolve: StreamClientResolve?
+    var clientResolve: StreamClientResolve?
     /// Only set once a fan-out has attributed the result to an addon.
     var addonName: String = ""
 
@@ -341,7 +345,7 @@ struct Stream: Decodable, Identifiable, Equatable {
         case url, name, title, description, behaviorHints, clientResolve
         case externalURL = "externalUrl"
         case ytID = "ytId"
-        case infoHash
+        case infoHash, fileIdx, sources
     }
 
     init(from decoder: Decoder) throws {
@@ -350,6 +354,8 @@ struct Stream: Decodable, Identifiable, Equatable {
         externalURL = try c.decodeIfPresent(String.self, forKey: .externalURL)
         ytID = try c.decodeIfPresent(String.self, forKey: .ytID)
         infoHash = try c.decodeIfPresent(String.self, forKey: .infoHash)
+        fileIdx = try? c.decodeIfPresent(Int.self, forKey: .fileIdx)
+        sources = try? c.decodeIfPresent([String].self, forKey: .sources)
         name = try c.decodeIfPresent(String.self, forKey: .name)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         description = try c.decodeIfPresent(String.self, forKey: .description)
@@ -446,7 +452,20 @@ struct Stream: Decodable, Identifiable, Equatable {
         return nil
     }
 
-    var isPlayable: Bool { playbackURL != nil || needsResolve }
+    var isPlayable: Bool { playbackURL != nil || needsResolve || isTorrentOnly }
+
+    /// A result that is only a torrent — no address, nothing to resolve — which
+    /// NuviOS can stream itself over P2P.
+    /// The seeder count an addon prints on the row ("👤 123"), when it does.
+    var seeders: Int? {
+        let text = [title, description, name].compactMap { $0 }.joined(separator: " ")
+        guard let range = text.range(of: #"👤\s*(\d+)"#, options: .regularExpression) else { return nil }
+        return Int(text[range].filter(\.isNumber))
+    }
+
+    var isTorrentOnly: Bool {
+        playbackURL == nil && !needsResolve && TorrentPlayback.magnet(for: self) != nil
+    }
 
     enum CacheState { case ready, notReady, unknown }
 
@@ -454,6 +473,7 @@ struct Stream: Decodable, Identifiable, Equatable {
     /// The conventions are the community's, not a spec: ⚡ or a "+" tag
     /// ("[RD+]") for ready; ⏳, "download" or "uncached" for not.
     var cacheState: CacheState {
+        if clientResolve?.isResolvable == true { return .ready }
         let text = [name, title, description].compactMap { $0 }.joined(separator: " ")
         let lower = text.lowercased()
         if text.contains("⏳") || lower.contains("uncached") || lower.contains("not cached")
@@ -488,6 +508,19 @@ struct Stream: Decodable, Identifiable, Equatable {
         // Bracketed or "+"-suffixed only, so "WEB-DL" and the like don't count.
         return text.range(
             of: #"\[(TB|RD|AD|PM|DL|OC|ED)[+⚡⏳ \]]|\b(TB|RD|AD|PM)\+|(?i)torbox"#,
+            options: .regularExpression
+        ) != nil
+    }
+
+    /// Whether this source is served by Torbox — the one service NuviOS will
+    /// open or download on the viewer's confirmation when it isn't known to be
+    /// cached. Other debrid services stay cached-only.
+    var isTorbox: Bool {
+        if clientResolve?.debridService == .torbox { return true }
+        if (url ?? "").lowercased().contains("torbox") { return true }
+        let text = [name, title, description].compactMap { $0 }.joined(separator: " ")
+        return text.range(
+            of: #"\[TB[+⚡⏳ \]]|\bTB\+|(?i)torbox"#,
             options: .regularExpression
         ) != nil
     }
@@ -640,7 +673,11 @@ struct AddonClient {
     /// Strips a trailing `/manifest.json` and any trailing slash, keeping the
     /// query string that configured addons carry — Android's canonicalizeUrl.
     static func canonicalize(_ url: String) -> String {
-        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Stremio's install links use their own scheme; the addon itself is on https.
+        if trimmed.lowercased().hasPrefix("stremio://") {
+            trimmed = "https://" + trimmed.dropFirst("stremio://".count)
+        }
         let queryStart = trimmed.firstIndex(of: "?")
         var path = queryStart.map { String(trimmed[trimmed.startIndex..<$0]) } ?? trimmed
         let query = queryStart.map { String(trimmed[$0...]) } ?? ""

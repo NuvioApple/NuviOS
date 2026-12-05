@@ -40,6 +40,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     /// Distinct from `.opening`: the stream is running but has stalled for
     /// more data, which is worth a spinner but not a state change.
     @Published private(set) var isBuffering = false
+    private var bufferingDelay: Task<Void, Never>?
     @Published private(set) var duration: Double?
     @Published private(set) var isSeekable = true
     /// When the picture started, so a stream that hasn't said how long it is
@@ -977,6 +978,8 @@ extension NuvioPlayerModel: PlaybackEngineDelegate {
         openWatchdog?.cancel()
         hasTriedFallbackForCurrentSource = true
         phase = .playing
+        bufferingDelay?.cancel()
+        bufferingDelay = nil
         isBuffering = false
         isSeekable = engine.isSeekable
         if playingSince == nil { playingSince = Date() }
@@ -1027,7 +1030,23 @@ extension NuvioPlayerModel: PlaybackEngineDelegate {
 
     func engine(_ engine: PlaybackEngine, isBuffering buffering: Bool) {
         guard isCurrent(engine) else { return }
-        isBuffering = buffering
+        bufferingDelay?.cancel()
+        bufferingDelay = nil
+        guard buffering else {
+            isBuffering = false
+            return
+        }
+        // Once the picture is moving, the engine reports small top-ups all the
+        // time. Only a stall that lasts is worth putting a card over the video.
+        guard phase == .playing else {
+            isBuffering = true
+            return
+        }
+        bufferingDelay = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.isBuffering = true
+        }
     }
 
     func engineDidUpdate(_ engine: PlaybackEngine) {
@@ -1276,7 +1295,11 @@ struct NuvioPlayerScreen: View {
                 failure(message)
             } else {
                 if model.phase == .opening || model.isBuffering {
+                    // The controls sit in the middle of the picture; with them up
+                    // the status card moves under them instead of printing
+                    // through the play button.
                     openingIndicator
+                        .offset(y: chromeVisible ? 130 : 0)
                 }
 
                 if skipTotal != 0 {
@@ -1406,16 +1429,37 @@ struct NuvioPlayerScreen: View {
     // MARK: States
 
     private var openingIndicator: some View {
-        VStack(spacing: 14) {
-            ProgressView()
-                .controlSize(.large)
-                .tint(.white)
-            Text(model.phase == .opening ? "Opening stream…" : "Buffering…")
-                .font(PlayerChrome.captionFont)
-                .foregroundStyle(.white.opacity(0.6))
+        VStack(spacing: 12) {
+            Text(model.phase == .opening ? "Starting stream" : "Buffering")
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.white.opacity(0.9))
+            // A torrent says how it is getting on, so a slow start is not a mystery.
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                if let stats = TorrentPlayback.shared.stats {
+                    VStack(spacing: 8) {
+                        Group {
+                            if let buffered = stats.buffered {
+                                ProgressView(value: min(max(buffered, 0), 1))
+                            } else {
+                                ProgressView()
+                            }
+                        }
+                        .progressViewStyle(.linear)
+                        .tint(.white)
+                        .frame(width: 200)
+                        Text("\(stats.peers) peers · \(stats.speed)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                } else {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(.white)
+                }
+            }
         }
-        .padding(.horizontal, PlayerChrome.badgePadding)
-        .padding(.vertical, PlayerChrome.badgePadding - 4)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 20)
         .glassEffect(PlayerChrome.reading, in: .rect(cornerRadius: 22))
         .glassEffectTransition(.materialize)
     }

@@ -27,8 +27,24 @@ final class VLCPlaybackEngine: NSObject, PlaybackEngine {
     // MARK: Lifecycle
 
     func attach(to view: PlatformView) {
+        #if os(macOS)
+        // libvlc's macOS OpenGL view asserts (and aborts the app) if it is
+        // ever asked to draw at 0×0 — which the player surface briefly is
+        // during layout, window resizes and full-screen transitions. So VLC
+        // draws into its own host view that tracks the surface but never
+        // shrinks below a single pixel.
+        if surface?.superview !== view {
+            surface?.removeFromSuperview()
+            let host = VLCHostView(frame: view.bounds)
+            host.autoresizingMask = [.width, .height]
+            view.addSubview(host)
+            surface = host
+        }
+        player.drawable = surface
+        #else
         surface = view
         player.drawable = view
+        #endif
     }
 
     func open(url: URL, headers: [String: String], startAt: Double?) {
@@ -78,6 +94,9 @@ final class VLCPlaybackEngine: NSObject, PlaybackEngine {
         player.stop()
         player.drawable = nil
         player.delegate = nil
+        #if os(macOS)
+        surface?.removeFromSuperview()
+        #endif
         surface = nil
     }
 
@@ -271,3 +290,15 @@ extension VLCPlaybackEngine: VLCMediaPlayerDelegate {
         Task { @MainActor in delegate?.engineDidUpdate(self) }
     }
 }
+
+#if os(macOS)
+/// The view libvlc draws into on the Mac. It follows its parent's size like
+/// any autoresizing subview, except that it never goes below 1×1: libvlc's
+/// OpenGL renderer hard-asserts on a zero-sized output and takes the whole
+/// app down with it.
+private final class VLCHostView: NSView {
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(NSSize(width: max(1, newSize.width), height: max(1, newSize.height)))
+    }
+}
+#endif

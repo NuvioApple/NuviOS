@@ -3,47 +3,18 @@
     <channel>
         <title>NuviOS</title>
         <item>
-            <title>2026.12.05</title>
-            <pubDate>Sat, 05 Dec 2026 11:51:13 +0200</pubDate>
-            <sparkle:version>17</sparkle:version>
-            <sparkle:shortVersionString>2026.12.05</sparkle:shortVersionString>
+            <title>2026.12.18</title>
+            <pubDate>Fri, 18 Dec 2026 18:53:08 +0200</pubDate>
+            <sparkle:version>18</sparkle:version>
+            <sparkle:shortVersionString>2026.12.18</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[### New
+            <description sparkle:format="markdown"><![CDATA[### Fixed
 
-- Torrent-only sources now play. When no ready-to-stream link exists, NuviOS
-  can stream the torrent itself, peer to peer, and shows how many peers it
-  found and how fast it's downloading while it starts.
-- Search finds titles and people. When your account has a TMDB key, search also
-  asks TMDB, so a name you can only half remember, or an actor's name, turns up
-  results and suggestions as you type.
-- Download. A deliberate tap on Download saves a source's file to
-  Downloads/NuviOS, with progress and a Cancel.
-
-### Changed
-
-- The automatic pick is built for a fast start. It never chooses 480p or below,
-  treats 720p and 1080p as equally good for torrents, and favours smaller files
-  and bigger swarms over a heavier picture that would sit on "Starting stream".
-- If a torrent finds no peers or sends nothing within about half a minute,
-  NuviOS moves on to the next best source instead of waiting.
-- Torrents are checked against your Torbox account when it's connected. When
-  Torbox already has one cached, it plays at once. When it doesn't, NuviOS can
-  add the torrent to your Torbox account in the background and switch over once
-  Torbox has it, if the peer-to-peer stream isn't coming. This replaces the
-  2026.11.20 behaviour of never starting a download on your account.
-
-### Fixed
-
-- The Buffering card no longer stays up while the video is playing. During
-  playback it only appears for a real stall, and its bar shows real progress
-  instead of a full bar that hadn't been measured.
-- A source that failed to start could leave the player stuck on a stale
-  "Buffering" message forever. It now falls through to the next source.
-- The Starting stream card no longer prints through the play and skip buttons.
-- The automatic picker's status panel no longer shows the title and status text
-  through each other.
+- The Mac app no longer crashes while a video is playing through the fallback
+  player when the window is resized, goes in or out of full screen, or the
+  player is still being laid out.
 ]]></description>
-            <enclosure url="https://github.com/NuvioApple/NuviOS/releases/download/v2026.12.05/NuvioOS-2026.12.05.dmg" length="78110764" type="application/octet-stream" sparkle:edSignature="YHGtbSsQ7kdtOcZSD2k+xAKYhiV80JS4CuHn8pLY+3S81mdIjqnRgELQ76iJ0DzYWIrSgJvKAjDa2UaktG0YCw=="/>
+            <enclosure url="https://github.com/NuvioApple/NuviOS/releases/download/v2026.12.18/NuvioOS-2026.12.18.dmg" length="77934846" type="application/octet-stream" sparkle:edSignature="ybw26n507pezhF43THSwdE17AFzOJ3fk11xNs6jrdQ2D+zoYHvcpaTzyQpaiK5zBffkSKHYmtOtrMQAetFtnCw=="/>
         </item>
     </channel>
 </rss>

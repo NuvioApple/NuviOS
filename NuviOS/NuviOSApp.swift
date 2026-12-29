@@ -24,6 +24,7 @@ struct NuviOSApp: App {
                 // A window narrower than this can't hold a shelf of posters,
                 // so the Mac window doesn't go there.
                 .frame(minWidth: 900, minHeight: 620)
+                .task { DockIcon.refreshAfterUpdate() }
                 #endif
         }
         #if os(macOS)

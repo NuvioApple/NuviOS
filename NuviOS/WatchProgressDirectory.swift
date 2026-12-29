@@ -41,6 +41,7 @@ struct WatchProgressEntry: Equatable, Sendable {
     /// The thresholds are the Android client's: `WatchProgress.STARTED_THRESHOLD`
     /// and `COMPLETED_THRESHOLD`.
     var isInProgress: Bool { fraction >= 0.02 && fraction < 0.90 }
+    var isFinished: Bool { fraction >= 0.90 }
 }
 
 enum WatchProgressDirectory {
@@ -55,23 +56,40 @@ enum WatchProgressDirectory {
         limit: Int = 40,
         session: URLSession = .shared
     ) async throws -> [WatchProgressEntry] {
+        try await load(
+            configuration: configuration, accessToken: accessToken,
+            profileID: profileID, limit: limit, session: session
+        ).inProgress
+    }
+
+    /// The same, along with what has been watched to the end: a show needs
+    /// that to know which episode comes next.
+    static func load(
+        configuration: ServerConfiguration,
+        accessToken: String,
+        profileID: Int,
+        limit: Int = 40,
+        session: URLSession = .shared
+    ) async throws -> (inProgress: [WatchProgressEntry], finished: [WatchProgressEntry]) {
         let rows = try await pull(
             configuration: configuration,
             accessToken: accessToken,
             profileID: profileID,
-            limit: limit,
             session: session
         )
 
         print("[continue-watching] pulled \(rows.count) row(s), \(rows.filter(\.isInProgress).count) in progress")
 
         var latestByContent: [String: WatchProgressEntry] = [:]
-        for row in rows where row.isInProgress {
+        for row in rows.prefix(limit) where row.isInProgress {
             let key = "\(row.contentType)|\(row.contentID)"
             if let existing = latestByContent[key], existing.lastWatched >= row.lastWatched { continue }
             latestByContent[key] = row
         }
-        return latestByContent.values.sorted { $0.lastWatched > $1.lastWatched }
+        return (
+            latestByContent.values.sorted { $0.lastWatched > $1.lastWatched },
+            rows.filter(\.isFinished)
+        )
     }
 
     /// Writes one position back, so what is watched here reaches the other
@@ -152,7 +170,6 @@ enum WatchProgressDirectory {
         configuration: ServerConfiguration,
         accessToken: String,
         profileID: Int,
-        limit: Int,
         session: URLSession
     ) async throws -> [WatchProgressEntry] {
         // Only `p_profile_id` is sent. PostgREST resolves a function by its
@@ -177,7 +194,7 @@ enum WatchProgressDirectory {
 
         do {
             let rows = try JSONDecoder().decode([Row].self, from: data)
-            return Array(rows.map(\.entry).prefix(limit))
+            return rows.map(\.entry)
         } catch {
             // A shape this side doesn't recognise is worth seeing once, rather
             // than silently becoming an empty shelf.

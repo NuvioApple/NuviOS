@@ -16,6 +16,7 @@ final class PreRollSettings: ObservableObject {
     private static let introBagKey = "nuvio.preroll.introBag"
     private static let lastIntroKey = "nuvio.preroll.lastIntro"
     private static let trailersEnabledKey = "nuvio.preroll.trailersEnabled"
+    private static let nuviosIntroKey = "nuvio.preroll.nuviosIntro"
     private static let trailerCountKey = "nuvio.preroll.trailerCount"
 
     private let defaults: UserDefaults
@@ -31,6 +32,15 @@ final class PreRollSettings: ObservableObject {
 
     @Published var trailersEnabled: Bool {
         didSet { defaults.set(trailersEnabled, forKey: Self.trailersEnabledKey) }
+    }
+
+    /// NuviOS's own intro, before every film and episode. On unless turned off.
+    @Published var nuviosIntroEnabled: Bool {
+        didSet { defaults.set(nuviosIntroEnabled, forKey: Self.nuviosIntroKey) }
+    }
+
+    var nuviosIntroURL: URL? {
+        nuviosIntroEnabled ? Bundle.main.url(forResource: "NuviOSIntro", withExtension: "mov") : nil
     }
 
     @Published var trailerCount: Int {
@@ -105,6 +115,7 @@ final class PreRollSettings: ObservableObject {
         introURLs = defaults.string(forKey: Self.introURLsKey) ?? ""
         bundledIntroIDs = Set(defaults.stringArray(forKey: Self.bundledIntroIDsKey)
             ?? Self.bundledIntros.map(\.id))
+        nuviosIntroEnabled = defaults.object(forKey: Self.nuviosIntroKey) as? Bool ?? true
         trailersEnabled = defaults.object(forKey: Self.trailersEnabledKey) as? Bool ?? false
         let count = defaults.object(forKey: Self.trailerCountKey) as? Int ?? 2
         trailerCount = min(max(count, 1), 3)
@@ -179,7 +190,7 @@ actor UpcomingTitles {
     /// Titles TMDB recommends off one the viewer watched, as items the app
     /// can open: each carries its IMDb id, so any Cinemeta-style addon serves
     /// its page. Only ones with a backdrop, since they front the hero.
-    func similar(toIMDb imdbID: String, media: String, apiKey: String, limit: Int = 8) async -> [MetaItem] {
+    func similar(toIMDb imdbID: String, media: String, apiKey: String, limit: Int = 8, releasedOnly: Bool = false, withLogos: Bool = false) async -> [MetaItem] {
         guard !apiKey.isEmpty else { return [] }
         let tmdbMedia = media == "movie" ? "movie" : "tv"
         struct Found: Decodable {
@@ -217,16 +228,19 @@ actor UpcomingTitles {
         }
         var seenIDs = Set<Int>()
         results = results.filter { seenIDs.insert($0.id).inserted }
+        // A film still in cinemas has nothing to stream yet.
+        let homeBy = Calendar.current.date(byAdding: .day, value: -45, to: Date()) ?? Date()
         let picks = results.filter { r in
             guard r.backdrop_path != nil,
                   let raw = r.release_date ?? r.first_air_date,
                   let date = Self.day.date(from: raw) else { return false }
-            return date >= cutoff
+            return date >= cutoff && (!releasedOnly || date <= homeBy)
         }.prefix(limit)
 
         return await withTaskGroup(of: (Int, MetaItem?).self) { group in
             for (index, r) in picks.enumerated() {
                 group.addTask {
+                    async let logo = withLogos ? self.logo(tmdbID: r.id, media: tmdbMedia, apiKey: apiKey) : nil
                     guard let imdb = await self.imdbID(tmdbID: r.id, media: tmdbMedia, apiKey: apiKey) else { return (index, nil) }
                     let year = (r.release_date ?? r.first_air_date).map { String($0.prefix(4)) }
                     return (index, MetaItem(
@@ -235,6 +249,7 @@ actor UpcomingTitles {
                         name: r.title ?? r.name ?? "",
                         poster: r.poster_path.map { "https://image.tmdb.org/t/p/w500\($0)" },
                         background: r.backdrop_path.map { "https://image.tmdb.org/t/p/original\($0)" },
+                        logo: await logo,
                         description: r.overview,
                         releaseInfo: year,
                         imdbRating: r.vote_average.map { String(format: "%.1f", $0) }
@@ -245,6 +260,109 @@ actor UpcomingTitles {
             for await (i, item) in group { if let item { out[i] = item } }
             return out.keys.sorted().compactMap { out[$0] }
         }
+    }
+
+    /// The newest films and series that can be watched at home, newest first
+    /// and the two kinds taking turns. Drawn from the popular ones of the last
+    /// two months: by date alone, it would be titles nobody has heard of.
+    func newest(limit: Int, apiKey: String) async -> [MetaItem] {
+        guard !apiKey.isEmpty else { return [] }
+        if let cached = newestCache, cached.date.timeIntervalSinceNow > -3600, cached.items.count >= limit {
+            return Array(cached.items.prefix(limit))
+        }
+        async let films = newest(media: "movie", limit: limit, apiKey: apiKey)
+        async let shows = newest(media: "tv", limit: limit, apiKey: apiKey)
+        let (movies, series) = await (films, shows)
+        var items: [MetaItem] = []
+        for index in 0..<limit {
+            if index < movies.count { items.append(movies[index]) }
+            if index < series.count { items.append(series[index]) }
+        }
+        if !movies.isEmpty, !series.isEmpty { newestCache = (Date(), items) }
+        return Array(items.prefix(limit))
+    }
+
+    private var newestCache: (date: Date, items: [MetaItem])?
+
+    private func newest(media: String, limit: Int, apiKey: String) async -> [MetaItem] {
+        struct Page: Decodable {
+            struct Result: Decodable {
+                let id: Int
+                let title: String?
+                let name: String?
+                let overview: String?
+                let backdrop_path: String?
+                let poster_path: String?
+                let release_date: String?
+                let first_air_date: String?
+                let vote_average: Double?
+            }
+            let results: [Result]
+        }
+        let today = Date()
+        let start = Calendar.current.date(byAdding: .day, value: -60, to: today) ?? today
+        var query = [
+            "sort_by": "popularity.desc",
+            "include_adult": "false",
+            "with_original_language": "en",
+        ]
+        if media == "movie" {
+            // Digital, disc or TV: a film only in cinemas can't be streamed.
+            query["region"] = "US"
+            query["with_release_type"] = "4|5|6"
+            query["release_date.gte"] = Self.day.string(from: start)
+            query["release_date.lte"] = Self.day.string(from: today)
+        } else {
+            query["first_air_date.gte"] = Self.day.string(from: start)
+            query["first_air_date.lte"] = Self.day.string(from: today)
+            // News, reality, soaps and talk shows.
+            query["without_genres"] = "10763,10764,10766,10767"
+        }
+        let page: Page? = await get("/discover/\(media)", query: query, apiKey: apiKey)
+        let picks = (page?.results ?? [])
+            .filter { $0.backdrop_path != nil }
+            .prefix(12)
+            .sorted { ($0.release_date ?? $0.first_air_date ?? "") > ($1.release_date ?? $1.first_air_date ?? "") }
+
+        return await withTaskGroup(of: (Int, MetaItem?).self) { group in
+            for (index, r) in picks.enumerated() {
+                group.addTask {
+                    async let logo = self.logo(tmdbID: r.id, media: media, apiKey: apiKey)
+                    guard let imdb = await self.imdbID(tmdbID: r.id, media: media, apiKey: apiKey) else { return (index, nil) }
+                    return (index, MetaItem(
+                        id: imdb,
+                        type: media == "movie" ? "movie" : "series",
+                        name: r.title ?? r.name ?? "",
+                        poster: r.poster_path.map { "https://image.tmdb.org/t/p/w500\($0)" },
+                        background: r.backdrop_path.map { "https://image.tmdb.org/t/p/original\($0)" },
+                        logo: await logo,
+                        description: r.overview,
+                        releaseInfo: (r.release_date ?? r.first_air_date).map { String($0.prefix(4)) },
+                        imdbRating: r.vote_average.flatMap { $0 > 0 ? String(format: "%.1f", $0) : nil }
+                    ))
+                }
+            }
+            var out: [Int: MetaItem] = [:]
+            for await (i, item) in group { if let item { out[i] = item } }
+            return Array(out.keys.sorted().compactMap { out[$0] }.prefix(limit))
+        }
+    }
+
+    /// The title's best-liked English logo, as a transparent PNG.
+    private func logo(tmdbID: Int, media: String, apiKey: String) async -> String? {
+        struct Images: Decodable {
+            struct Logo: Decodable {
+                let file_path: String
+                let vote_average: Double?
+            }
+            let logos: [Logo]?
+        }
+        let images: Images? = await get("/\(media)/\(tmdbID)/images", query: ["include_image_language": "en"], apiKey: apiKey)
+        // TMDB also keeps SVGs, which can't be drawn here.
+        return images?.logos?
+            .filter { $0.file_path.lowercased().hasSuffix(".png") }
+            .max { ($0.vote_average ?? 0) < ($1.vote_average ?? 0) }
+            .map { "https://image.tmdb.org/t/p/w500\($0.file_path)" }
     }
 
     private struct Hit { let id: Int; let name: String; let date: Date; let genreIDs: [Int] }
@@ -451,21 +569,6 @@ final class PreRollPrefetch {
         }
     }
 
-    /// Returns once the reel's first trailer is downloaded, or straight away
-    /// when there's no reel. A download that never finishes is given up on
-    /// after two minutes rather than holding the film forever.
-    func firstClipReady(for request: PlaybackRequest) async {
-        let settings = PreRollSettings.shared
-        let resume = request.startsFromBeginning ? 0 : (PlaybackProgress.position(for: request.resumeKey) ?? 0)
-        guard request.isFeature, settings.isActive, resume < 300 else { return }
-        if entries[request.resumeKey]?.fromBeginning != request.startsFromBeginning {
-            start(resumeKey: request.resumeKey, title: request.title, genres: request.genres,
-                  fromBeginning: request.startsFromBeginning)
-        }
-        guard let first = await clips(for: request).first else { return }
-        _ = await PreRollFiles.shared.file(for: first.url, timeout: .seconds(120))
-    }
-
     /// The reel for this request: the prefetched one if there is one, waited
     /// on for whatever is left of its budget, or a fresh lookup.
     func clips(for request: PlaybackRequest) async -> [PreRollClip] {
@@ -560,8 +663,10 @@ private final class PreRollLayerView: NSView {
 
 private struct PreRollSurface: NSViewRepresentable {
     let player: AVPlayer
+    var gravity: AVLayerVideoGravity = .resizeAspect
     func makeNSView(context: Context) -> PreRollLayerView {
         let view = PreRollLayerView()
+        view.playerLayer.videoGravity = gravity
         view.playerLayer.player = player
         return view
     }
@@ -577,11 +682,12 @@ private final class PreRollLayerView: UIView {
 
 private struct PreRollSurface: UIViewRepresentable {
     let player: AVPlayer
+    var gravity: AVLayerVideoGravity = .resizeAspect
     func makeUIView(context: Context) -> PreRollLayerView {
         let view = PreRollLayerView()
         view.isUserInteractionEnabled = false
         view.backgroundColor = .black
-        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.videoGravity = gravity
         view.playerLayer.player = player
         return view
     }
@@ -590,6 +696,77 @@ private struct PreRollSurface: UIViewRepresentable {
     }
 }
 #endif
+
+// MARK: - NuviOS intro
+
+/// The NuviOS intro, laid over a stream that is loaded and waiting. A click, a
+/// tap or Play/Pause skips it. Made by scripts/intro/make-intro.sh.
+struct NuviOSIntro: View {
+    let onFinished: () -> Void
+
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Color.black
+            // Filled rather than fitted: the edges are only light, and the
+            // name sits well inside any screen's shape.
+            if let player { PreRollSurface(player: player, gravity: .resizeAspectFill) }
+
+            Button(action: onFinished) {
+                Text("Skip")
+                    .font(.system(size: hintSize, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .padding(hintSize * 1.8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(QuietButtonStyle())
+            .accessibilityLabel("Skip intro")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        .task {
+            guard let url = PreRollSettings.shared.nuviosIntroURL else { onFinished(); return }
+            let next = AVPlayer(url: url)
+            next.isMuted = runsInSimulator
+            // The film's own session owns the lock screen and the display.
+            next.allowsExternalPlayback = false
+            player = next
+            next.play()
+            // Followed by its own clock, so a clip that fails, stalls or is
+            // interrupted by a call can never leave the film waiting.
+            var last = -1.0
+            var stalled = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled else { return }
+                let now = next.currentTime().seconds
+                let length = next.currentItem?.duration.seconds ?? .nan
+                if length.isFinite, now >= length - 0.05 { break }
+                stalled = now > last ? 0 : stalled + 1
+                last = max(last, now)
+                if stalled > 30 { break }
+            }
+            guard !Task.isCancelled else { return }
+            onFinished()
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+        }
+    }
+
+    #if os(tvOS)
+    private let hintSize: CGFloat = 26
+    #else
+    private let hintSize: CGFloat = 14
+    #endif
+
+    private struct QuietButtonStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+}
 
 // MARK: - Player
 
@@ -616,10 +793,14 @@ struct PreRollPlayer: View {
     var body: some View {
         switch phase {
         case .feature:
-            NuvioPlayerScreen(request: request)
+            if let opening = request.opening {
+                StreamOpeningGate(request: request, opening: opening, close: close)
+            } else {
+                NuvioPlayerScreen(request: request)
+            }
         case .preparing:
-            Color.black.ignoresSafeArea()
-                .overlay { ProgressView().tint(.white) }
+            CinemaLoadingScreen(title: request.title, subtitle: request.subtitle,
+                                artwork: request.artwork, logo: request.logo, action: close)
                 .task {
                     let clips = await PreRollPrefetch.shared.clips(for: request)
                     if clips.isEmpty {
@@ -634,17 +815,38 @@ struct PreRollPlayer: View {
                 if let player {
                     PreRollSurface(player: player).ignoresSafeArea()
                 } else {
-                    ProgressView().tint(.white)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    CinemaLoadingScreen(title: request.title, subtitle: request.subtitle,
+                                        artwork: request.artwork, logo: request.logo)
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(clips[index].kicker)
-                        .font(.caption).foregroundStyle(.white.opacity(0.6))
-                    Text(clips[index].label).font(.headline).foregroundStyle(.white)
+                if player != nil {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(clips[index].kicker)
+                            .font(.caption).foregroundStyle(.white.opacity(0.6))
+                        Text(clips[index].label).font(.headline).foregroundStyle(.white)
+                    }
+                    .padding(28)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
-                .padding(28)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                #if !os(tvOS)
+                // The remote has Back; a pointer or a finger needs a button.
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .frame(width: 32, height: 32)
+                        .background(.white.opacity(0.12), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                // Otherwise Escape reaches the page hidden underneath.
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Close")
+                .padding(14)
+                .padding(.top, WindowStrip.clearance - 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                #endif
 
                 HStack(spacing: 16) {
                     if index < clips.count - 1 {

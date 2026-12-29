@@ -38,6 +38,30 @@ extension View {
     }
 }
 
+/// The tag on a hero title saying why it is there.
+struct HeroTag: View {
+    let hero: HeroItem
+    var size: CGFloat = 12
+
+    var body: some View {
+        if let tag = hero.tag {
+            HStack(spacing: size * 0.5) {
+                if hero.reason == .recommended {
+                    Image(systemName: "hand.thumbsup.fill")
+                }
+                Text(tag)
+            }
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, size * 0.85)
+            .padding(.vertical, size * 0.42)
+            .glassPill()
+        }
+    }
+}
+
 // MARK: - Profile avatar
 
 /// A profile's face.

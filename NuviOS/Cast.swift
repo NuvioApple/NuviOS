@@ -10,7 +10,7 @@ import Foundation
 /// `TrailerService` for the full story on why). `WikipediaCastService` below
 /// covers everyone else, key-free, so the cast strip has photos out of the
 /// box either way.
-struct CastMember: Identifiable, Equatable {
+nonisolated struct CastMember: Identifiable, Hashable, Sendable {
     var id: Int
     var name: String
     var character: String?
@@ -82,39 +82,80 @@ actor CastService {
             : (response.movieResults.first?.id ?? response.tvResults.first?.id)
     }
 
+    /// The logo of the network a series airs on, when TMDB knows it.
+    func networkLogo(for item: MetaItem, apiKey: String) async -> URL? {
+        struct Response: Decodable {
+            struct Network: Decodable { let logo_path: String? }
+            let networks: [Network]?
+        }
+        let key = apiKey.trimmed
+        guard !key.isEmpty, let id = await tmdbID(for: item, apiKey: key),
+              let response: Response = await get("/tv/\(id)", query: [:], apiKey: key)
+        else { return nil }
+        return response.networks?.lazy.compactMap(\.logo_path).first
+            .flatMap { URL(string: Self.imageBase + $0) }
+    }
+
+    /// Minutes per episode number, for one season.
+    func runtimes(for item: MetaItem, season: Int, apiKey: String) async -> [Int: Int] {
+        struct Response: Decodable {
+            struct Episode: Decodable { let episode_number: Int; let runtime: Int? }
+            let episodes: [Episode]?
+        }
+        let key = apiKey.trimmed
+        guard !key.isEmpty, let id = await tmdbID(for: item, apiKey: key),
+              let response: Response = await get("/tv/\(id)/season/\(season)", query: [:], apiKey: key)
+        else { return [:] }
+        return Dictionary(
+            (response.episodes ?? []).compactMap { e in e.runtime.flatMap { $0 > 0 ? (e.episode_number, $0) : nil } },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
     private func credits(tmdbID: Int, mediaType: String, apiKey: String) async -> [CastMember]? {
         struct CreditsResponse: Decodable {
-            struct Cast: Decodable {
-                let id: Int
-                let name: String
-                let character: String?
-                let order: Int?
-                let profilePath: String?
-
-                enum CodingKeys: String, CodingKey {
-                    case id, name, character, order
-                    case profilePath = "profile_path"
-                }
-            }
-            let cast: [Cast]
+            let cast: [CreditEntry]
         }
 
+        // A series' plain credits only cover its latest season.
         guard let response: CreditsResponse = await get(
-            "/\(mediaType)/\(tmdbID)/credits",
+            "/\(mediaType)/\(tmdbID)/\(mediaType == "tv" ? "aggregate_credits" : "credits")",
             query: [:],
             apiKey: apiKey
         ) else { return nil }
 
+        // One person can be listed twice, once per role.
+        var seen = Set<Int>()
         return response.cast
             .sorted { ($0.order ?? .max) < ($1.order ?? .max) }
-            .map { entry in
-                CastMember(
-                    id: entry.id,
-                    name: entry.name,
-                    character: entry.character?.trimmed,
-                    profileURL: entry.profilePath.flatMap { URL(string: Self.imageBase + $0) }
-                )
-            }
+            .filter { seen.insert($0.id).inserted }
+            .map(Self.member)
+    }
+
+    private struct CreditEntry: Decodable {
+        let id: Int
+        let name: String
+        let character: String?
+        /// Where a series lists its characters instead.
+        let roles: [Role]?
+        let order: Int?
+        let profilePath: String?
+
+        struct Role: Decodable { let character: String? }
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, character, roles, order
+            case profilePath = "profile_path"
+        }
+    }
+
+    private static func member(_ entry: CreditEntry) -> CastMember {
+        CastMember(
+            id: entry.id,
+            name: entry.name,
+            character: (entry.character ?? entry.roles?.first?.character)?.trimmed,
+            profileURL: entry.profilePath.flatMap { URL(string: imageBase + $0) }
+        )
     }
 
     private static func mediaType(for type: String) -> String {

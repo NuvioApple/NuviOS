@@ -135,7 +135,12 @@ final class AetherPlaybackEngine: PlaybackEngine {
                 case .rebuffering, .stalled:
                     PlayerMetrics.markStall(true)
                     self.delegate?.engine(self, isBuffering: true)
-                case .playing, .paused, .seeking, .ended:
+                case .seeking:
+                    // A long jump can take several seconds to fetch, and the
+                    // old frame just sits there until it lands.
+                    PlayerMetrics.markStall(false)
+                    self.delegate?.engine(self, isBuffering: true)
+                case .playing, .paused, .ended:
                     PlayerMetrics.markStall(false)
                     self.delegate?.engine(self, isBuffering: false)
                 default:
@@ -225,6 +230,16 @@ final class AetherPlaybackEngine: PlaybackEngine {
     /// A live channel has no length to scrub within, and that is exactly the
     /// case the transport bar must not offer a thumb for.
     var isSeekable: Bool { duration != nil }
+
+    var pictureSize: CGSize? {
+        let width = engine.sourceVideoWidth, height = engine.sourceVideoHeight
+        return width > 0 ? CGSize(width: Int(width), height: Int(height)) : nil
+    }
+
+    var audioFormat: String? {
+        let tracks = engine.audioTracks
+        return (tracks.first { $0.id == engine.activeAudioTrackIndex } ?? tracks.first)?.codec
+    }
 
     func play() { engine.play() }
     func pause() { engine.pause() }

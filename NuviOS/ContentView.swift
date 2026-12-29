@@ -13,6 +13,7 @@ struct ContentView: View {
     /// The addon list the Play button fans its stream request out across.
     @StateObject private var addons = AddonScope()
     @State private var didStart = false
+    @State private var splashFinished = false
     #if os(macOS)
     /// The Mac player is drawn here, at the root, rather than by the screen
     /// that started it — see `PlayerPresenter`.
@@ -22,7 +23,7 @@ struct ContentView: View {
     var body: some View {
         Group {
             if !didStart {
-                SplashView()
+                Color.black.ignoresSafeArea()
             } else {
                 switch session.state {
                 case .signedOut:
@@ -44,26 +45,49 @@ struct ContentView: View {
                 }
             }
         }
+        // Over the app rather than instead of it: the first screen builds
+        // underneath, and the splash fades away to it.
+        .overlay {
+            if !splashFinished {
+                SplashView(isReady: didStart) { splashFinished = true }
+            }
+        }
         #if os(macOS)
+        // Out of VoiceOver's reach too while the player is over it: a press
+        // could otherwise start something on the page nobody can see.
+        .accessibilityHidden(player.isCovering)
         // Over the sidebar, the toolbar and the title bar: on a Mac the player
         // owns the whole window, the way QuickTime and the TV app do.
         .overlay {
-            if let request = player.request {
-                PreRollPlayer(request: request)
-                    .environmentObject(session)
-                    .environment(\.platformCoverDismiss) { player.close() }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
+            // One black floor under both, so going from finding the stream to
+            // playing it never shows the library in between.
+            if player.isCovering {
+                ZStack {
+                    Color.black
+                    if let picker = player.picker {
+                        picker.environment(\.platformCoverDismiss) { player.closePicker() }
+                    }
+                    if let request = player.request {
+                        PreRollPlayer(request: request)
+                            .environmentObject(session)
+                            .environment(\.platformCoverDismiss) { player.close() }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.black)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: player.request)
+        .animation(.easeInOut(duration: 0.2), value: player.isCovering)
         // The destinations live in the window's own tab bar now, which is
         // chrome the window draws — not a view inside it, so the player
         // overlaid on the content cannot cover it. While something is playing
-        // there is nowhere to navigate to anyway, so it goes.
-        .toolbar(player.request == nil ? .visible : .hidden, for: .windowToolbar)
+        // there is nowhere to navigate to anyway, so it goes. The same holds
+        // during the opening splash.
+        .toolbar(!player.isCovering && splashFinished ? .visible : .hidden, for: .windowToolbar)
         #endif
         .environmentObject(theme)
         .environmentObject(profiles)
@@ -92,7 +116,7 @@ struct ContentView: View {
         .task {
             guard !didStart else { return }
             await session.start()
-            withAnimation(.easeInOut(duration: 0.4)) { didStart = true }
+            didStart = true
         }
         // Avatars come from the backend, so they can only be fetched once
         // discovery has produced a server to ask.
@@ -127,6 +151,11 @@ struct ContentView: View {
             // set up on the TV app is what plays on this device.
             await loadDebridCredentials()
             await configureWatchProgressSync()
+        }
+        // The Skip Intro switch belongs to the profile too. Its own task, so
+        // nothing above waits for it.
+        .task(id: "\(sessionIdentity)|\(profiles.current.index)") {
+            await SkipIntroSetting.refresh(session: session, profileIndex: profiles.current.index)
         }
     }
 
@@ -188,27 +217,6 @@ struct ContentView: View {
     /// everywhere.
     private func shell(_ subtitle: String) -> some View {
         RootView(subtitle: subtitle)
-    }
-}
-
-/// Shown for the moment it takes to discover the backend. A breathing
-/// wordmark rather than a bare spinner.
-struct SplashView: View {
-    @State private var glow = false
-
-    var body: some View {
-        ZStack {
-            NuvioBackground()
-
-            Wordmark(size: 56)
-                .scaleEffect(glow ? 1.03 : 0.98)
-                .opacity(glow ? 1 : 0.7)
-                .onAppear {
-                    withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
-                        glow = true
-                    }
-                }
-        }
     }
 }
 

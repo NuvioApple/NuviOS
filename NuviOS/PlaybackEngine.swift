@@ -136,6 +136,15 @@ protocol PlaybackEngine: AnyObject {
 
     /// Cues the host has to draw. Empty on an engine that draws its own.
     var hostSubtitleCues: [HostSubtitleCue] { get }
+
+    /// The stored size of the picture, once it is known.
+    var pictureSize: CGSize? { get }
+    /// The selected sound track's codec, when the engine says.
+    var audioFormat: String? { get }
+}
+
+extension PlaybackEngine {
+    var audioFormat: String? { nil }
 }
 
 /// What an engine tells the screen, on the main actor, in the screen's own

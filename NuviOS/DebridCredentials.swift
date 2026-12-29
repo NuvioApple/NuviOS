@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The keys are not entered on this device and are not stored by it. The
 /// Android client already syncs them into the user's account — one row per
-/// service, filed as `debrid:realdebrid` / `debrid:torbox` with an `api_key`
+/// service, filed as `debrid:realdebrid` with an `api_key`
 /// inside — and this reads the same rows back through the same RPC that client
 /// pushes them with. So a viewer who set Real-Debrid up on their TV finds it
 /// already working on their iPad, with nothing to type in twice.
@@ -61,7 +61,7 @@ actor DebridCredentials {
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 // A backend that can't answer leaves whatever was already read
                 // in place; a failed read is not evidence the keys are gone.
-                print("[torbox] credential read failed: HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
+                print("[debrid] credential read failed: HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
                 loadedIdentity = nil
                 return
             }
@@ -70,7 +70,7 @@ actor DebridCredentials {
             let shape = (try? JSONSerialization.jsonObject(with: data)) ?? "unparseable"
             let providers = ((shape as? [[String: Any]]) ?? (shape as? [String: Any]).map { [$0] } ?? [])
                 .compactMap { $0["provider"] as? String }
-            print("[torbox] credential read: profile \(profileID), HTTP \(http.statusCode), \(data.count) bytes, providers in answer: \(providers)")
+            print("[debrid] credential read: profile \(profileID), HTTP \(http.statusCode), \(data.count) bytes, providers in answer: \(providers)")
             let decoder = JSONDecoder()
             // A set-returning RPC answers with an array, but a backend that
             // wraps it in a single object shouldn't cost the viewer their keys.
@@ -78,9 +78,9 @@ actor DebridCredentials {
                 ?? (try? decoder.decode(Row.self, from: data)).map { [$0] }
                 ?? []
             keys = Self.parse(rows: rows)
-            print("[torbox] credentials read: \(rows.count) rows, services with a key: \(keys.filter { !$0.value.isEmpty }.map { $0.key.rawValue })")
+            print("[debrid] credentials read: \(rows.count) rows, services with a key: \(keys.filter { !$0.value.isEmpty }.map { $0.key.rawValue })")
         } catch {
-            print("[torbox] credential read error: \(error.localizedDescription)")
+            print("[debrid] credential read error: \(error.localizedDescription)")
             loadedIdentity = nil
         }
     }

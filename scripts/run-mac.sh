@@ -2,6 +2,7 @@
 # Builds NuviOS for this Mac and opens it, with a progress bar.
 #
 #   scripts/run-mac.sh
+#   NO_OPEN=1 DERIVED=build/mac-next scripts/run-mac.sh   # while watching
 #
 # The percentage compares build steps with the last run's count (saved in
 # build/.mac-steps); the first run's percentage is rough.
@@ -97,7 +98,16 @@ if (( status != 0 )) || ! grep -q "BUILD SUCCEEDED" "$LOG"; then
 fi
 (( steps > EXPECTED / 2 )) && echo "$steps" > "$STEPS_FILE"
 (( live )) && printf '\r\e[K'
-pkill -x NuviOS 2>/dev/null; sleep 1
+if [[ -n "${NO_OPEN:-}" ]]; then
+  printf '%s\n' "$(bar 100)"
+  echo "${green}Built.${reset} The open NuviOS was left alone. New version: $DERIVED/Build/Products/Debug/NuviOS.app"
+  exit 0
+fi
+# The app doesn't always quit when asked while something is playing, and two
+# copies at once compete for the same downloads and progress.
+pkill -x NuviOS 2>/dev/null
+for _ in 1 2 3 4 5; do pgrep -x NuviOS >/dev/null || break; sleep 1; done
+pkill -9 -x NuviOS 2>/dev/null; sleep 1
 open "$DERIVED/Build/Products/Debug/NuviOS.app"
 printf '%s\n' "$(bar 100)"
 echo "${green}NuviOS is open on this Mac.${reset}"

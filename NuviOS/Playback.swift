@@ -18,6 +18,10 @@ final class AddonScope: ObservableObject {
     /// Reloads only when the effective profile changed; profiles can share a
     /// list, so this compares `effectiveAddonProfileID` rather than the index.
     func refresh(session: AppSession, profile: Profile, force: Bool = false) async {
+        // Runs after whichever branch below filled the list.
+        defer {
+            baseURLs = ImportedLinks.merging(into: baseURLs, profileID: profile.effectiveAddonProfileID)
+        }
         guard force || loadedProfileID != profile.effectiveAddonProfileID else { return }
         loadedProfileID = profile.effectiveAddonProfileID
 
@@ -130,7 +134,7 @@ struct StreamRefresh: Equatable, Sendable {
 }
 
 struct PlaybackRequest: Identifiable, Equatable {
-    let url: URL
+    var url: URL
     let title: String
     let subtitle: String?
     /// Headers the source requires — `behaviorHints.proxyHeaders.request`.
@@ -146,6 +150,11 @@ struct PlaybackRequest: Identifiable, Equatable {
     /// which is the difference between a title that keeps playing and one that
     /// stops on an error the viewer has to answer.
     var alternates: [PlaybackAlternate] = []
+    /// The torrents to try next, best first, when this one is a torrent that
+    /// won't play. They come before `alternates`.
+    var nextTorrents: [Stream] = []
+    var season: Int?
+    var episode: Int?
     /// How to ask for this title again. A queue of alternates only helps while
     /// one of them is still alive; when a list has sat long enough for the
     /// chosen link to expire, its neighbours are usually just as stale, and
@@ -155,10 +164,32 @@ struct PlaybackRequest: Identifiable, Equatable {
     /// address seconds old cannot have expired, so the player skips its
     /// pre-open link check and saves the viewer that round trip.
     var mintedAt: Date?
+    /// A channel from the Live page. It has no start or end worth counting,
+    /// even when the stream reports a rewind window, so no timer is shown.
+    var isLiveChannel = false
+    /// Names the episode that follows this one, when there is one to play.
+    var nextEpisode: String?
+    var nextEpisodeID: String?
     /// A movie the viewer chose to watch, which is what earns a pre-roll.
     var isFeature = false
     /// The title's genres, so the trailer reel can match them.
     var genres: [String] = []
+    /// Set while the stream is still being found an address. `url` is only a
+    /// placeholder until this is ready.
+    var opening: StreamOpening?
+    /// The title's artwork, for the loading screen.
+    var artwork: URL?
+    var logo: URL?
+    /// A film or episode, which gets the full loading screen.
+    var usesCinemaLoading = false
+    /// Finds the episode's intro and recap times; nil for anything else.
+    var skipLookup: SkipLookup?
+    /// The title page this was played from, which opens whatever is picked on
+    /// the Watch Next screen. Without one, that screen isn't shown.
+    var pageID: UUID?
+    var addonBaseURL = ""
+    /// The row the film was opened from, for when TMDB has nothing to suggest.
+    var relatedTitles: [MetaItem] = []
 
     /// Identity is the *first* source only. Failing over swaps the address
     /// inside the player; if it changed this id, the full-screen cover would be
@@ -188,7 +219,28 @@ final class PlayerPresenter: ObservableObject {
 
     private var dismissal: (() -> Void)?
 
+    /// The source picker, drawn over the whole window like the player. A sheet
+    /// would put the loading screen in a small box over the library.
+    @Published private(set) var picker: AnyView?
+    private var pickerDismissal: (() -> Void)?
+
+    /// Something is drawn over the window's own content.
+    var isCovering: Bool { picker != nil || request != nil }
+
     private init() {}
+
+    func presentPicker(_ view: AnyView, onClose: @escaping () -> Void) {
+        picker = view
+        pickerDismissal = onClose
+    }
+
+    func closePicker() {
+        guard picker != nil else { return }
+        picker = nil
+        let closed = pickerDismissal
+        pickerDismissal = nil
+        closed?()
+    }
 
     func present(_ request: PlaybackRequest, onClose: @escaping () -> Void) {
         self.request = request
@@ -196,6 +248,8 @@ final class PlayerPresenter: ObservableObject {
     }
 
     func close() {
+        request?.opening?.cancel()
+        TorrentPlayback.shared.stop()
         request = nil
         dismissal?()
         dismissal = nil
@@ -208,24 +262,59 @@ final class PlayerPresenter: ObservableObject {
 /// Hands a chosen stream up to the window's player, and gets the picker out of
 /// the way.
 ///
-/// The picker is a sheet, and a sheet is drawn by the window *over* everything
-/// inside it — the root player included. Handing the stream over is the end of
+/// Handing the stream over is the end of
 /// the picker's job, so it closes on the way.
 private struct MacPlayerHandoff: ViewModifier {
     @Binding var item: PlaybackRequest?
-    @Environment(\.dismiss) private var dismiss
 
     func body(content: Content) -> some View {
         content.onChange(of: item) { _, new in
             guard let new else { return }
             PlayerPresenter.shared.present(new) { item = nil }
-            dismiss()
+            PlayerPresenter.shared.closePicker()
         }
+    }
+}
+
+/// Opens the source picker over the whole window.
+private struct MacPickerCover<Item: Identifiable, Picker: View>: ViewModifier {
+    @Binding var item: Item?
+    let detail: MetaDetail?
+    @ViewBuilder let picker: (Item) -> Picker
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: item.map { AnyHashable($0.id) }) { _, _ in show() }
+            // The title's details can arrive after Play was pressed.
+            .onChange(of: detail) { _, _ in show() }
+    }
+
+    private func show() {
+        guard let item else { return }
+        if PlayerPresenter.shared.picker == nil {
+            // A new wait: from zero, not from where the last title ended.
+            LoadingMeter.shared.restart()
+            LoadingMeter.shared.isShowing = false
+        }
+        PlayerPresenter.shared.presentPicker(AnyView(picker(item))) { self.item = nil }
     }
 }
 #endif
 
 extension View {
+    /// Presents the source picker: over the window on a Mac, a sheet elsewhere.
+    @ViewBuilder
+    func platformPickerCover<Item: Identifiable, Picker: View>(
+        item: Binding<Item?>, detail: MetaDetail?,
+        @ViewBuilder picker: @escaping (Item) -> Picker
+    ) -> some View {
+        #if os(macOS)
+        modifier(MacPickerCover(item: item, detail: detail, picker: picker))
+        #else
+        sheet(item: item, content: picker)
+        #endif
+    }
+
     /// Presents a stream: a full-screen cover on iOS and tvOS, the
     /// window-level Mac player above.
     @ViewBuilder
@@ -238,13 +327,6 @@ extension View {
         }
         #endif
     }
-}
-
-/// A debrid link the viewer has been asked about.
-private struct UnverifiedChoice: Identifiable {
-    let id = UUID()
-    let stream: Stream
-    let download: Bool
 }
 
 // MARK: - Finding streams
@@ -309,8 +391,8 @@ final class StreamLoader: ObservableObject {
     /// failure, bad JSON) so an error isn't shown as "no streams".
     nonisolated static func fetchReport(type: String, id: String, from accountURLs: [String]) async -> (streams: [Stream], failures: [String]) {
         // Torrentio is always asked as well, with no key: it only names
-        // torrents, which NuviOS then checks against Torbox (read-only) or
-        // streams peer-to-peer. It goes last so the viewer's own addons lead.
+        // torrents, which NuviOS streams peer-to-peer. It goes last so the
+        // viewer's own addons lead.
         var baseURLs = accountURLs
         if !baseURLs.contains(where: { $0.contains("torrentio.strem.fun") }) {
             baseURLs.append("https://torrentio.strem.fun")
@@ -368,47 +450,12 @@ final class StreamLoader: ObservableObject {
         var seen = Set<String>()
         let ordered = baseURLs.indices
             .flatMap { answers[$0] ?? [] }
-            .filter { seen.insert($0.id).inserted }
+            .filter { !$0.isTorbox && seen.insert($0.id).inserted }
             // Anything AVPlayer can open comes first; the rest stay
             // visible so a torrent-only answer isn't silently dropped.
             .sorted { $0.isPlayable && !$1.isPlayable }
-        // Nothing playable and no torrent from any addon: only then is Torbox's
-        // own index asked (see `TorboxResolver.search` for how lightly).
-        if hashes0(ordered).isEmpty,
-           !ordered.contains(where: { $0.directURL != nil || $0.clientResolve?.isResolvable == true }) {
-            let found = await TorboxResolver.search(type: type, id: id)
-            print("[streams] \(type) \(id): addons had no torrent; torbox search gave \(found.count) cached")
-            if !found.isEmpty { return (found, await failureBox.items) }
-        }
-        // Like Nuvio: ask Torbox about every torrent in one go. The ones it
-        // already holds become instant, resolvable rows; if there are any,
-        // the uncached ones are left out of the list altogether.
-        var result = ordered
-        let hashes = ordered.filter(\.isTorrentOnly).compactMap { $0.infoHash?.trimmed }.filter { !$0.isEmpty }
-        let cachedAnswer = hashes.isEmpty ? nil : await TorboxResolver.cachedHashes(hashes)
-        print("[streams] \(type) \(id): \(ordered.count) streams, \(hashes.count) torrents, torbox cached: \(cachedAnswer.map { String($0.count) } ?? "no answer")")
-        if !hashes.isEmpty, let cached = cachedAnswer {
-            result = result.map { stream in
-                guard stream.isTorrentOnly, let hash = stream.infoHash?.trimmed.lowercased(), cached.contains(hash) else { return stream }
-                var instant = stream
-                var resolve = StreamClientResolve()
-                resolve.type = "debrid"
-                resolve.service = "torbox"
-                resolve.infoHash = hash
-                resolve.fileIdx = stream.fileIdx
-                resolve.isCached = true
-                instant.clientResolve = resolve
-                return instant
-            }
-            if result.contains(where: { $0.clientResolve?.isResolvable == true && $0.url == nil }) {
-                result.removeAll { $0.isTorrentOnly }
-            }
-        }
-        return (result, await failureBox.items)
-    }
-
-    nonisolated private static func hashes0(_ streams: [Stream]) -> [String] {
-        streams.filter(\.isTorrentOnly).compactMap { $0.infoHash?.trimmed }.filter { !$0.isEmpty }
+        print("[streams] \(type) \(id): \(ordered.count) streams, \(ordered.filter(\.isTorrentOnly).count) torrents")
+        return (ordered, await failureBox.items)
     }
 
     private actor FailureBox {
@@ -430,10 +477,13 @@ struct StreamPicker: View {
     var video: MetaVideo?
     /// Set by Restart: the film opens at zero rather than the resume point.
     var startsFromBeginning = false
+    /// The page presenting this, told what was picked on Watch Next.
+    var pageID: UUID?
 
     @EnvironmentObject private var addons: AddonScope
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.platformCoverDismiss) private var coverDismiss
 
     @StateObject private var loader = StreamLoader()
     @StateObject private var auto = StreamAutoSelector()
@@ -444,25 +494,6 @@ struct StreamPicker: View {
     @State private var chosenVideo: MetaVideo?
     @State private var chosenSeason: Int?
     @State private var externalError: String?
-    /// An uncached Torbox source waiting on the viewer's yes.
-    @State private var pendingQueue: Stream?
-    @State private var queueNotice: String?
-    /// A debrid link that isn't known to be cached, waiting on the viewer's yes.
-    @State private var pendingUnverified: UnverifiedChoice?
-    /// True while a debrid service is being asked for a download link, which
-    /// is a few seconds of network before the player can open.
-    @State private var resolving = false
-    /// What the P2P connection is doing, while it is connecting.
-    @State private var torrentStatus: String?
-    @State private var torrentStream: Stream?
-    @State private var triedTorrents: Set<String> = []
-    @State private var autoTorrent = false
-    @State private var torboxFallback: StreamClientResolve?
-    @State private var torboxRescue: Task<Void, Never>?
-    @State private var torboxNote: String?
-    @State private var torrentTask: Task<Void, Never>?
-    /// The stream is chosen; the first trailer is still downloading.
-    @State private var readyingTrailers = false
     /// The source list is only shown when the viewer asks for it — or when
     /// the automatic choice has nothing to offer. Otherwise the app picks.
     @State private var manual = false
@@ -471,7 +502,19 @@ struct StreamPicker: View {
     private var isSeries: Bool { !(detail?.seasons.isEmpty ?? true) }
 
     /// The episode whose streams are on screen, if any.
-    private var activeVideo: MetaVideo? { video ?? chosenVideo }
+    private var activeVideo: MetaVideo? { chosenVideo ?? video }
+
+    /// The episode after this one, in season order. Specials don't follow
+    /// regular seasons, and an episode that hasn't aired isn't offered.
+    private var followingVideo: MetaVideo? {
+        guard let current = activeVideo else { return nil }
+        let episodes = (detail?.seasons ?? []).flatMap(\.episodes)
+        guard let index = episodes.firstIndex(where: { $0.id == current.id }),
+              index + 1 < episodes.count else { return nil }
+        let next = episodes[index + 1]
+        if next.season == 0, current.season != 0 { return nil }
+        return next.isUpcoming ? nil : next
+    }
 
     private var streamID: String? {
         if isSeries { return activeVideo?.id }
@@ -495,72 +538,19 @@ struct StreamPicker: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if isSeries, activeVideo == nil {
-                    episodeList
-                } else {
-                    streamList
-                }
+        framed {
+            if isSeries, activeVideo == nil {
+                episodeList
+            } else {
+                streamList
             }
-            .background(palette.background.ignoresSafeArea())
-            // While a torrent is starting, the overlay's buttons must be the
-            // only thing focus can reach (on tvOS the list behind kept it).
-            .disabled(torrentStatus != nil)
-            #if os(tvOS)
-            // The remote's Back leaves; a title and a Close only crowd the panel.
-            .navigationTitle(isSeries && activeVideo == nil ? "Episodes" : "")
-            #else
-            .navigationTitle(isSeries && activeVideo == nil ? "Episodes" : "Play")
-            #endif
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            #if !os(tvOS)
-            .toolbar {
-                // `.cancellationAction` is the leading Close on iOS and, on the
-                // Mac, a button that Escape also triggers.
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
-            }
-            #endif
         }
         .preferredColorScheme(.dark)
-        .overlay {
-            if resolving || torrentStatus != nil || (readyingTrailers && manual) {
-                VStack(spacing: 14) {
-                    ProgressView()
-                    Text(torrentStatus ?? (readyingTrailers ? "Getting trailers ready…" : "Getting the download link…"))
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.7))
-                    if torrentStatus != nil, let torboxNote {
-                        Text("Torbox: \(torboxNote)")
-                            .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.55))
-                    }
-                    if torrentStatus != nil {
-                        Button("Cancel") {
-                            torrentTask?.cancel()
-                            torboxRescue?.cancel()
-                            torrentStatus = nil
-                        }
-                    }
-                }
-                #if os(tvOS)
-                .focusSection()
-                #endif
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Over the automatic picker's own panel a see-through backdrop
-                // lets its title and status print through the text on top.
-                .background { if manual { Color.black.opacity(0.6) } else { palette.background } }
-                .ignoresSafeArea()
-            }
-        }
         .task(id: streamID) {
             guard let streamID else { return }
             auto.cancel()
             auditioned = false
+            LoadingMeter.shared.restart()
             loader.load(type: item.type, id: streamID, from: addons.baseURLs)
             // The trailer reel is found while the sources are being tested,
             // so it's ready the moment one wins.
@@ -573,6 +563,8 @@ struct StreamPicker: View {
             // The audition can only start once the candidates are in.
             guard case .loaded(let streams) = state, !auditioned else { return }
             auditioned = true
+            // They asked for the list while it was still loading.
+            guard !manual else { return }
             // Nothing but torrents: take the one with the most peers.
             if !streams.contains(where: { $0.isPlayable && !$0.isTorrentOnly }) {
                 playBestTorrent(from: streams)
@@ -582,10 +574,17 @@ struct StreamPicker: View {
                 // Anything the viewer does in the meantime cancels the job, so
                 // reaching here means they left the choice to the app.
                 print("[auto] winner seeds \(winner.seeders.map(String.init) ?? "?") \(winner.advertisedQuality.label) torrent \(winner.isTorrentOnly) \(winner.headline.prefix(60))")
-                play(winner)
+                // The app's own pick, so if it fails the app picks again.
+                if winner.isTorrentOnly {
+                    // A torrent won over the direct links; which one is
+                    // decided by seeds alone.
+                    openTorrents(streams.bestSeededTorrents)
+                } else {
+                    play(winner)
+                }
             }
         }
-        .onDisappear { auto.cancel(); torboxRescue?.cancel() }
+        .onDisappear { auto.cancel() }
         .onChange(of: auto.status) { _, status in
             // Every direct source was refused: fall back to the best torrent.
             guard status == .noneUsable, case .loaded(let streams) = loader.state else { return }
@@ -595,11 +594,21 @@ struct StreamPicker: View {
             // Backing out of the player leaves the title altogether; only
             // "Back to sources" on a failed stream lands on the list.
             guard old != nil, new == nil else { return }
-            if PlayerExit.wantsSources {
+            if PlayerExit.wantsNext {
+                PlayerExit.wantsNext = false
+                // A new episode id restarts the search and the automatic pick.
+                if let next = followingVideo {
+                    manual = false
+                    chosenSeason = next.season
+                    chosenVideo = next
+                } else {
+                    leave()
+                }
+            } else if PlayerExit.wantsSources {
                 PlayerExit.wantsSources = false
                 manual = true
             } else {
-                dismiss()
+                leave()
             }
         }
         .onChange(of: externalError) { _, error in
@@ -607,75 +616,12 @@ struct StreamPicker: View {
             if error != nil { manual = true }
         }
         .platformPlayerCover(item: $playback)
-        .onChange(of: playback) { _, new in
+        .onChange(of: playback) { old, new in
             // The torrent is only kept while it is being watched.
-            if new == nil { TorrentPlayback.shared.stop() }
-        }
-        .confirmationDialog(
-            "Add to Torbox?",
-            isPresented: Binding(get: { pendingQueue != nil }, set: { if !$0 { pendingQueue = nil } }),
-            titleVisibility: .visible,
-            presenting: pendingQueue
-        ) { stream in
-            Button("Add to my Torbox") {
-                guard let resolve = stream.clientResolve else { return }
-                Task {
-                    switch await TorboxResolver.queue(resolve) {
-                    case .queued:
-                        queueNotice = "Added to your Torbox account. Once it finishes downloading it will show as cached — come back and pick it again."
-                    case .missingKey:
-                        externalError = "Torbox isn't set up on this account."
-                    case .failed:
-                        externalError = "Torbox didn't accept that download. Try again or pick another source."
-                    }
-                }
+            if new == nil {
+                old?.opening?.cancel()
+                TorrentPlayback.shared.stop()
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("This source isn't cached, so Torbox would download it to your account. It will appear in your Torbox transfer history, and you're responsible for what you add under Torbox's terms.")
-        }
-        .confirmationDialog(
-            "Get it with Torbox?",
-            isPresented: Binding(get: { torboxFallback != nil }, set: { if !$0 { torboxFallback = nil } }),
-            titleVisibility: .visible,
-            presenting: torboxFallback
-        ) { resolve in
-            Button("Download to my Torbox") {
-                Task {
-                    switch await TorboxResolver.queue(resolve) {
-                    case .queued:
-                        queueNotice = "Added to your Torbox account. Once it finishes downloading it will show as cached — come back and pick it again."
-                    case .missingKey:
-                        externalError = "Torbox isn't set up on this account."
-                    case .failed:
-                        externalError = "Torbox didn't accept that download. Try again or pick another source."
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Torbox will download this torrent to your account and appear in your transfer history; you're responsible for what you add under Torbox's terms. When it finishes, pick the source again and it will play from Torbox.")
-        }
-        .confirmationDialog(
-            "Open this source?",
-            isPresented: Binding(get: { pendingUnverified != nil }, set: { if !$0 { pendingUnverified = nil } }),
-            titleVisibility: .visible,
-            presenting: pendingUnverified
-        ) { choice in
-            Button(choice.download ? "Download anyway" : "Play anyway") {
-                #if os(macOS)
-                if choice.download { download(choice.stream, force: true); return }
-                #endif
-                play(choice.stream, force: true)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("This debrid source isn't marked as cached. Opening it can make your debrid service start downloading it to your account, which shows in your transfer history, and you're responsible for what you add.")
-        }
-        .alert("Download started", isPresented: Binding(get: { queueNotice != nil }, set: { if !$0 { queueNotice = nil } })) {
-            Button("OK") { queueNotice = nil }
-        } message: {
-            Text(queueNotice ?? "")
         }
         .alert(
             "Couldn't open that stream",
@@ -758,6 +704,81 @@ struct StreamPicker: View {
 
     @ViewBuilder
     private var streamList: some View {
+        if isChoosing { autoPanel } else { sources }
+    }
+
+    /// The app is finding and testing sources itself, behind the loading screen.
+    private var isChoosing: Bool {
+        guard !manual else { return false }
+        switch loader.state {
+        case .idle, .loading: return true
+        case .loaded: return auto.status != .noneUsable
+        case .failed: return false
+        }
+    }
+
+    private func leave() {
+        if let coverDismiss { coverDismiss() } else { dismiss() }
+    }
+
+    /// The bar around the picker. The Mac's covers the whole window, whose own
+    /// toolbar is hidden meanwhile, so it draws its title and Close itself.
+    @ViewBuilder
+    private func framed(@ViewBuilder _ content: () -> some View) -> some View {
+        let isEpisodes = isSeries && activeVideo == nil
+        #if os(macOS)
+        let isLoading = !isEpisodes && isChoosing
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 0) {
+                if !isLoading {
+                    Text(isEpisodes ? "Episodes" : "Choose a stream")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 60)
+                }
+                Group(content: content)
+                    .frame(maxWidth: isLoading ? .infinity : 900, maxHeight: .infinity)
+            }
+            .padding(.top, isLoading ? 0 : WindowStrip.clearance - 14)
+            Button { leave() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 32, height: 32)
+                    .background(.white.opacity(0.12), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel("Close")
+            .padding(14)
+            .padding(.top, WindowStrip.clearance - 14)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.background)
+        #else
+        NavigationStack {
+            Group(content: content)
+                .background(palette.background.ignoresSafeArea())
+                #if os(tvOS)
+                // The remote's Back leaves; a title and a Close only crowd the panel.
+                .navigationTitle(isEpisodes ? "Episodes" : "")
+                #else
+                .navigationTitle(isEpisodes ? "Episodes" : "Play")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { leave() }
+                    }
+                }
+                #endif
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var sources: some View {
         switch loader.state {
         case .idle, .loading:
             VStack(spacing: 14) {
@@ -782,66 +803,31 @@ struct StreamPicker: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         case .loaded(let streams):
-            if !manual, auto.status != .noneUsable {
-                autoPanel
-            } else {
-                sourceList(streams)
-            }
+            sourceList(streams)
         }
     }
 
     /// What stands in for the list while the app chooses: one quiet panel
     /// with a single way out, to the list, for the viewer who wants to pick.
     private var autoPanel: some View {
-        VStack(spacing: 22) {
-            ProgressView()
-                .controlSize(.large)
-            VStack(spacing: 8) {
-                Text(title)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.headline)
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            Text(autoStatusText)
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.6))
-                .lineLimit(1)
-                .contentTransition(.opacity)
-            Button {
+        CinemaLoadingScreen(
+            title: title, subtitle: subtitle, artwork: artworkURL, logo: logoURL,
+            buttonTitle: "Choose stream manually",
+            action: {
                 auto.cancel()
                 manual = true
-            } label: {
-                #if os(tvOS)
-                Text("Choose stream manually")
-                #else
-                Label("Choose stream manually", systemImage: "list.bullet")
-                #endif
             }
-            #if os(tvOS)
-            .buttonStyle(NuvioButtonStyle(kind: .glass, icon: "list.bullet", compact: true))
-            #else
-            .buttonStyle(.glass)
-            #endif
-            .padding(.top, 10)
-        }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )
     }
 
-    private var autoStatusText: String {
-        if readyingTrailers { return "Getting trailers ready…" }
-        return switch auto.status {
-        case .idle: "Finding the best stream…"
-        case .reaching(let done, let total): "Testing sources… \(done) of \(total)"
-        case .measuring: "Checking speed…"
-        case .chose(let stream): "Starting \(stream.name ?? "stream")…"
-        case .cancelled, .noneUsable: "Finding the best stream…"
-        }
+    private var artworkURL: URL? {
+        guard let art = (detail?.background ?? item.background)?.trimmed.nilWhenEmpty else { return nil }
+        return AddonClient.resolve(art, relativeTo: selection.addonBaseURL)
+    }
+
+    private var logoURL: URL? {
+        guard let logo = (detail?.logo ?? item.logo)?.trimmed.nilWhenEmpty else { return nil }
+        return AddonClient.resolve(logo, relativeTo: selection.addonBaseURL)
     }
 
     @ViewBuilder
@@ -876,13 +862,6 @@ struct StreamPicker: View {
                                 isChoice: isAutoChoice(stream)
                             ) { play(stream) }
                                 .listRowBackground(Color.white.opacity(0.05))
-                                #if os(macOS)
-                                .contextMenu {
-                                    if stream.isTorbox {
-                                        Button("Download", systemImage: "arrow.down.circle") { download(stream) }
-                                    }
-                                }
-                                #endif
                         }
                     } header: {
                         Text(group.name)
@@ -970,6 +949,9 @@ struct StreamPicker: View {
         }
         return ordered
             .filter { $0.id != chosen.id && $0.isSafeToStart }
+            // A good torrent is never swapped for a poor copy: only links that
+            // are as good a kind as the one being replaced.
+            .filter { !chosen.isTorrentOnly || $0.lastResort <= chosen.lastResort }
             .compactMap { stream in
                 guard let url = stream.playbackURL else { return nil }
                 return PlaybackAlternate(url: url, headers: stream.behaviorHints.requestHeaders)
@@ -979,34 +961,30 @@ struct StreamPicker: View {
     /// The addon gave instructions instead of an address, so the download is
     /// asked for now — at the moment of playing, which is the only moment that
     /// produces a link with its full life ahead of it.
-    private func resolveThenPlay(_ stream: Stream, using override: StreamClientResolve? = nil) {
-        guard let resolve = override ?? stream.clientResolve else { return }
-        resolving = true
-        Task {
-            let result = await DebridResolver.resolve(
-                resolve,
-                season: activeVideo?.season ?? resolve.season,
-                episode: activeVideo?.episode ?? resolve.episode
-            )
-            resolving = false
-            switch result {
-            case .resolved(let url, _):
-                handOff(request(for: stream, url: url, headers: [:], mintedAt: Date()))
-            case .missingKey:
-                externalError = "\(resolve.debridService?.displayName ?? "That service") isn't set up on this account."
-            case .notCached:
-                externalError = "\(resolve.debridService?.displayName ?? "That service") doesn't have this ready to stream. Try a different source."
-            case .unavailable, .failed:
-                externalError = "Couldn't get a download link for that source. Try a different one."
-            }
-        }
+    private func resolveThenPlay(_ stream: Stream) {
+        guard let resolve = stream.clientResolve else { return }
+        let candidate = StreamOpening.Candidate(stream: stream, request: request(for: stream, url: Self.placeholder, headers: [:]))
+        present(candidate, opening: .debrid(
+            candidate, resolve: resolve, season: activeVideo?.season, episode: activeVideo?.episode
+        ))
+    }
+
+    /// Stands in for the address until the stream has one.
+    private static let placeholder = URL(string: "nuvios-opening://stream")!
+
+    /// Opens the player at once, with the stream still on its way: the
+    /// trailers play in the meantime, or the player shows the loading screen.
+    private func present(_ candidate: StreamOpening.Candidate, opening: StreamOpening) {
+        var next = candidate.request
+        next.url = URL(string: "nuvios-opening://\(UUID().uuidString)")!
+        next.opening = opening
+        playback = next
     }
 
     private func request(
         for stream: Stream,
         url: URL,
-        headers: [String: String],
-        mintedAt: Date? = nil
+        headers: [String: String]
     ) -> PlaybackRequest {
         PlaybackRequest(
             url: url,
@@ -1027,265 +1005,72 @@ struct StreamPicker: View {
                     episode: activeVideo?.episode
                 )
             },
-            mintedAt: mintedAt,
+            nextEpisode: followingVideo.map { next in
+                [next.code, next.title?.trimmed.nilWhenEmpty].compactMap { $0 }.joined(separator: " · ")
+            },
+            nextEpisodeID: followingVideo?.id,
             isFeature: item.type == "movie",
-            genres: item.genres
+            genres: item.genres,
+            artwork: artworkURL,
+            logo: logoURL,
+            usesCinemaLoading: true,
+            skipLookup: activeVideo.flatMap {
+                SkipLookup(itemID: item.id, videoID: $0.id, season: $0.season, episode: $0.episode)
+            },
+            pageID: pageID,
+            addonBaseURL: selection.addonBaseURL,
+            relatedTitles: item.type == "movie" ? selection.related : []
         )
     }
 
-    /// Opens the player, but only once the first trailer of the reel is on
-    /// disk: it downloads alongside the source testing, and the loading screen
-    /// waits for it so the tape never buffers.
-    private func handOff(_ next: PlaybackRequest) {
-        Task { @MainActor in
-            readyingTrailers = true
-            await PreRollPrefetch.shared.firstClipReady(for: next)
-            readyingTrailers = false
-            playback = next
+    /// Torrent-only sources, streamed peer-to-peer: the first that works plays.
+    private func openTorrents(_ streams: [Stream]) {
+        let chosen = Array(streams.prefix(4))
+        let candidates = chosen.enumerated().map { index, stream in
+            var next = request(for: stream, url: Self.placeholder, headers: [:])
+            next.nextTorrents = Array(chosen.dropFirst(index + 1))
+            next.season = activeVideo?.season
+            next.episode = activeVideo?.episode
+            // The address is this device's own and never goes stale. Asking
+            // the addons again would only bring back web links.
+            next.refresh = nil
+            return StreamOpening.Candidate(stream: stream, request: next)
         }
+        guard let first = candidates.first else { return }
+        present(first, opening: .torrents(
+            candidates, season: activeVideo?.season, episode: activeVideo?.episode
+        ))
     }
 
-    #if os(macOS)
-    /// Saves a source to Downloads/NuviOS. Cached debrid sources are asked for
-    /// a fresh link first; an uncached Torbox one goes through the same
-    /// confirmation as playing it. Nothing is downloaded without a tap.
-    private func download(_ stream: Stream, force: Bool = false) {
-        auto.cancel()
-
-        guard stream.isSafeToStart || force else {
-            if let resolve = stream.clientResolve, resolve.canQueueUncached {
-                pendingQueue = stream
-            } else if stream.playbackURL != nil, stream.isTorbox {
-                pendingUnverified = UnverifiedChoice(stream: stream, download: true)
-            } else {
-                externalError = "This source isn't cached on your debrid service, so there's nothing to download."
-            }
-            return
-        }
-
-        if stream.needsResolve, let resolve = stream.clientResolve {
-            resolving = true
-            Task {
-                let result = await DebridResolver.resolve(
-                    resolve,
-                    season: activeVideo?.season ?? resolve.season,
-                    episode: activeVideo?.episode ?? resolve.episode
-                )
-                resolving = false
-                switch result {
-                case .resolved(let url, let filename):
-                    StreamDownloader.shared.start(
-                        url: url, headers: [:],
-                        filename: filename ?? stream.behaviorHints.filename ?? title
-                    )
-                case .missingKey:
-                    externalError = "\(resolve.debridService?.displayName ?? "That service") isn't set up on this account."
-                case .notCached:
-                    externalError = "\(resolve.debridService?.displayName ?? "That service") doesn't have this ready yet. Try a different source."
-                case .unavailable, .failed:
-                    externalError = "Couldn't get a download link for that source. Try a different one."
-                }
-            }
-            return
-        }
-
-        if let url = stream.playbackURL {
-            StreamDownloader.shared.start(
-                url: url,
-                headers: stream.behaviorHints.requestHeaders,
-                filename: stream.behaviorHints.filename ?? (url.lastPathComponent.isEmpty ? title : url.lastPathComponent)
-            )
-        } else {
-            externalError = "This source didn't give a downloadable address."
-        }
-    }
-    #endif
-
-    /// A torrent-only source. Torbox is used only if it already holds the
-    /// torrent; otherwise NuviOS streams it peer-to-peer itself.
-    private func playTorrent(_ stream: Stream) {
-        guard let magnet = TorrentPlayback.magnet(for: stream) else { return }
-        let season = activeVideo?.season
-        let episode = activeVideo?.episode
-        torrentStatus = "Checking…"
-        torrentStream = stream
-        torrentTask = Task {
-            if let hash = stream.infoHash?.trimmed, !hash.isEmpty,
-               await TorboxResolver.isCached(infoHash: hash) == true {
-                var resolve = StreamClientResolve()
-                resolve.type = "debrid"
-                resolve.service = "torbox"
-                resolve.infoHash = hash
-                resolve.fileIdx = stream.fileIdx
-                resolve.isCached = true
-                resolve.season = season
-                resolve.episode = episode
-                torrentStatus = nil
-                resolveThenPlay(stream, using: resolve)
-                return
-            }
-            // Torbox joins in by itself: the torrent is added to the viewer's
-            // account in the background, and playback moves over to it if the
-            // peer-to-peer stream is not coming (or stalls).
-            torboxRescue?.cancel()
-            // Without a Torbox key there is nothing to wait for: a rescue that
-            // can't start must not look like one that is working.
-            let hasKey = await DebridCredentials.shared.key(for: .torbox) != nil
-            let rescue = hasKey ? startTorboxRescue(stream, season: season, episode: episode) : nil
-            torboxRescue = rescue
-            do {
-                let result = try await TorrentPlayback.shared.open(
-                    magnet: magnet, fileIndex: stream.fileIdx, season: season, episode: episode
-                ) { text in Task { @MainActor in if torrentStatus != nil { torrentStatus = text } } }
-                torrentStatus = nil
-                handOff(request(for: stream, url: result.url, headers: [:]))
-            } catch is CancellationError {
-                torrentStatus = nil
-            } catch {
-                if rescue != nil, !(rescue?.isCancelled ?? true) {
-                    // Torbox is on it; the rescue plays it when it is ready.
-                    torrentStatus = "Torbox is fetching it…"
-                    return
-                }
-                torrentStatus = nil
-                // Automatic pick that went nowhere: try the next best one.
-                if autoTorrent, case .loaded(let all) = loader.state,
-                   all.contains(where: { $0.isTorrentOnly && !triedTorrents.contains($0.id) }), triedTorrents.count < 4 {
-                    playBestTorrent(from: all)
-                    return
-                }
-                // No peers or no data: offer Torbox, with the usual confirmation.
-                if let resolve = torboxResolve(for: stream) { torboxFallback = resolve }
-                else { externalError = error.localizedDescription }
-            }
-        }
-    }
-
-    /// Adds the torrent to the viewer's Torbox account (they asked for this to
-    /// happen automatically) and polls until Torbox has it, then swaps playback
-    /// over if the peer-to-peer stream isn't healthy.
-    private func startTorboxRescue(_ stream: Stream, season: Int?, episode: Int?) -> Task<Void, Never>? {
-        guard var resolve = torboxResolve(for: stream), let hash = resolve.infoHash else { return nil }
-        return Task {
-            guard await DebridCredentials.shared.key(for: .torbox) != nil else { return }
-            torboxNote = "adding to your account…"
-            let (outcome, detail) = await TorboxResolver.queueReporting(resolve)
-            guard case .queued = outcome else { torboxNote = detail; return }
-            torboxNote = "added, waiting for it"
-            var slowChecks = 0
-            let deadline = Date().addingTimeInterval(900)
-            while !Task.isCancelled, Date() < deadline {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                guard !Task.isCancelled else { return }
-                if let progress = await TorboxResolver.progress(infoHash: hash) { torboxNote = progress }
-                guard await TorboxResolver.isCached(infoHash: hash) == true else { continue }
-                // A peer-to-peer stream that is playing is left alone, unless it has
-                // been starved for a good while (three checks running) — then the
-                // copy Torbox now holds is the better bet.
-                if torrentStatus == nil, let rate = TorrentPlayback.shared.downloadRate {
-                    slowChecks = rate < 250_000 ? slowChecks + 1 : 0
-                    if slowChecks < 3 { continue }
-                }
-                torrentTask?.cancel()
-                TorrentPlayback.shared.stop()
-                torrentStatus = nil
-                playback = nil
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                resolve.isCached = true
-                resolveThenPlay(stream, using: resolve)
-                return
-            }
-            if torrentStatus != nil, !Task.isCancelled {
-                torrentStatus = nil
-                externalError = "Torbox hasn't finished fetching it yet. It will show as cached on your account when it does."
-            }
-        }
-    }
-
-    /// The torrent with the most peers that hasn't been tried yet.
     private func playBestTorrent(from streams: [Stream]) {
         guard !manual else { return }
-        // Fast start over sharpness: 720p and 1080p are equally welcome, 480p
-        // and below never are, and a 1440p/4K file only wins on a swarm several
-        // times bigger — those are the ones that sit on "Starting stream".
-        func startScore(_ stream: Stream) -> Double {
-            let weight: Double
-            switch stream.advertisedQuality {
-            case .hd720, .hd1080: weight = 1
-            case .unknown: weight = 0.8
-            case .qhd1440, .uhd2160: weight = 0.25
-            case .sd: weight = 0
-            }
-            return Double(stream.seeders ?? 0) * weight - stream.qualityPenalty / 10
+        let ranked = streams.bestSeededTorrents
+        // Nothing the app would pick itself: the list is the way forward.
+        guard !ranked.isEmpty else { manual = true; return }
+        for s in ranked.prefix(4) {
+            print("[pick] seeds \(s.seeders.map(String.init) ?? "?") \(s.advertisedQuality.label) \(s.headline.prefix(70))")
         }
-        let ranked = streams
-            .filter { $0.isTorrentOnly && !triedTorrents.contains($0.id) && $0.advertisedQuality != .sd }
-            .sorted { startScore($0) > startScore($1) }
-        guard !ranked.isEmpty else { return }
-        for s in ranked.prefix(6) {
-            print("[pick] seeds \(s.seeders.map(String.init) ?? "?") \(s.advertisedQuality.label) score \(Int(startScore(s))) \(s.headline.prefix(70))")
-        }
-        autoTorrent = true
-        torrentStatus = "Finding the best source…"
-        torrentTask = Task {
-            // A torrent Torbox already holds starts at once, so look for one
-            // among the best-seeded before settling for peer-to-peer.
-            let top = Array(ranked.prefix(8))
-            var cached: Stream?
-            await withTaskGroup(of: (Int, Bool).self) { group in
-                for (i, s) in top.enumerated() {
-                    guard let hash = s.infoHash?.trimmed, !hash.isEmpty else { continue }
-                    group.addTask { (i, await TorboxResolver.isCached(infoHash: hash) == true) }
-                }
-                var hits: [Int] = []
-                for await (i, hit) in group where hit { hits.append(i) }
-                if let first = hits.min() { cached = top[first] }
-            }
-            guard !Task.isCancelled else { torrentStatus = nil; return }
-            let next = cached ?? top[0]
-            triedTorrents.insert(next.id)
-            torrentStatus = nil
-            playTorrent(next)
-        }
+        openTorrents(ranked)
     }
 
-    /// What Torbox would be asked to fetch for a torrent-only source.
-    private func torboxResolve(for stream: Stream?) -> StreamClientResolve? {
-        guard let stream, let hash = stream.infoHash?.trimmed, !hash.isEmpty else { return nil }
-        var resolve = StreamClientResolve()
-        resolve.type = "debrid"
-        resolve.service = "torbox"
-        resolve.infoHash = hash
-        resolve.magnetUri = TorrentPlayback.magnet(for: stream)
-        resolve.fileIdx = stream.fileIdx
-        resolve.season = activeVideo?.season
-        resolve.episode = activeVideo?.episode
-        return resolve.canQueueUncached ? resolve : nil
-    }
-
-    private func play(_ stream: Stream, force: Bool = false) {
+    private func play(_ stream: Stream) {
         // A deliberate tap ends the audition, whatever it was about to decide.
         auto.cancel()
-        autoTorrent = false
+        // Picked by hand, so the wait starts here.
+        if manual { LoadingMeter.shared.restart() }
 
         if stream.isTorrentOnly {
-            playTorrent(stream)
+            openTorrents([stream])
             return
         }
 
         // An uncached debrid link asks the host to fetch the release, which
         // lands in the viewer's own transfer history. So it is never opened
-        // on NuviOS's say-so: the viewer is asked first.
-        guard stream.isSafeToStart || force else {
-            if let resolve = stream.clientResolve, resolve.canQueueUncached {
-                pendingQueue = stream
-            } else if stream.playbackURL != nil, stream.isTorbox {
-                pendingUnverified = UnverifiedChoice(stream: stream, download: false)
-            } else {
-                externalError = stream.cacheState == .notReady
-                    ? "This source isn't cached on your debrid service, and NuviOS only plays cached sources from services other than Torbox. Pick one marked ⚡ or +."
-                    : "This debrid source doesn't say whether it's cached, so NuviOS won't open it in case it starts a download on your account. Pick one marked ⚡ or +."
-            }
+        // from here.
+        guard stream.isSafeToStart else {
+            externalError = stream.cacheState == .notReady
+                ? "This source isn't cached on your debrid service. Pick one marked ⚡ or +."
+                : "This debrid source doesn't say whether it's cached, so NuviOS won't open it in case it starts a download on your account. Pick one marked ⚡ or +."
             return
         }
 
@@ -1295,7 +1080,9 @@ struct StreamPicker: View {
         }
 
         if let url = stream.playbackURL {
-            handOff(request(for: stream, url: url, headers: stream.behaviorHints.requestHeaders))
+            LoadChance.shared.begin(url: url, kind: LoadChance.kind(of: stream, probe: auto.probe(for: stream)))
+            LoadingMeter.shared.enter(.starting)
+            playback = request(for: stream, url: url, headers: stream.behaviorHints.requestHeaders)
             return
         }
 
@@ -1382,6 +1169,12 @@ private struct StreamRow: View {
                                 .foregroundStyle(.white.opacity(0.4))
                         }
 
+                        if stream.isPlayable {
+                            Text("\(LoadChance.shared.percent(for: LoadChance.kind(of: stream, probe: probe)))% chance")
+                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.6))
+                        }
+
                         // What the test found, so a dead 4K link says so on
                         // the row instead of after being opened.
                         if let summary = probe?.summary {
@@ -1456,7 +1249,15 @@ struct StreamOpen: Identifiable {
 /// of closing with the player.
 @MainActor
 enum PlayerExit {
+    /// The Mac's picker is gone once its player is up, so the series page is
+    /// told which episode to open next.
+    static let playNext = Notification.Name("nuvioPlayNext")
+    /// Playback stopped and its place is saved.
+    static let saved = Notification.Name("nuvioPlaybackSaved")
     static var wantsSources = false
+    static var wantsNext = false
+    /// Episodes started by the countdown since the viewer last did anything.
+    static var autoAdvances = 0
 }
 
 

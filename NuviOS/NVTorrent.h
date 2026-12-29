@@ -39,6 +39,19 @@ NS_ASSUME_NONNULL_BEGIN
 /// bytes than asked at the end of the file.
 - (nullable NSData *)readOffset:(int64_t)offset length:(NSInteger)length timeout:(double)timeout;
 
+/// Announces a player connection starting at `offset`, and returns its number
+/// for `readOffset:length:timeout:reader:`. The download moves to where the
+/// newest open connection is reading, rather than filling in the file from
+/// its start.
+- (NSInteger)beginReaderAt:(int64_t)offset;
+
+/// The connection has gone. A read still waiting on its behalf returns nil at
+/// once, and the pieces only it wanted stop being urgent.
+- (void)endReader:(NSInteger)reader;
+
+/// As `readOffset:length:timeout:`, for one announced connection.
+- (nullable NSData *)readOffset:(int64_t)offset length:(NSInteger)length timeout:(double)timeout reader:(NSInteger)reader;
+
 /// Stops everything, closes the session and deletes the downloaded data.
 - (void)stop;
 

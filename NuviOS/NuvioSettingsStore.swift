@@ -1,4 +1,3 @@
-#if os(iOS) || os(macOS)
 import SwiftUI
 import Combine
 
@@ -192,6 +191,8 @@ final class NuvioSettingsStore: ObservableObject {
             try await push(session: session, profileIndex: profileIndex, blob: blob)
             edits = [:]
             apply(try await pull(session: session, profileIndex: profileIndex))
+            SkipIntroSetting.remember(bool(SkipIntroSetting.feature, SkipIntroSetting.key, default: true))
+            PostPlaySetting.remember(bool(PostPlaySetting.feature, PostPlaySetting.key, default: true))
         } catch {
             saveError = error.localizedDescription
         }
@@ -280,4 +281,3 @@ final class NuvioSettingsStore: ObservableObject {
         return f.date(from: text)
     }
 }
-#endif

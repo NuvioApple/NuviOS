@@ -40,12 +40,23 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     /// Distinct from `.opening`: the stream is running but has stalled for
     /// more data, which is worth a spinner but not a state change.
     @Published private(set) var isBuffering = false
+    /// Something has been on screen, so a later wait is a hiccup, not a start.
+    @Published private(set) var hasShownPicture = false
+    /// The stream is ready and paused on its first frame while the NuviOS intro
+    /// plays over it.
+    @Published private(set) var isHoldingForIntro = false
+    private var introDone = false
+    private var wantsIntro: Bool {
+        !introDone && request?.usesCinemaLoading == true && PreRollSettings.shared.nuviosIntroURL != nil
+    }
     private var bufferingDelay: Task<Void, Never>?
     @Published private(set) var duration: Double?
     @Published private(set) var isSeekable = true
     /// When the picture started, so a stream that hasn't said how long it is
     /// yet can be told from one that never will.
     private var playingSince: Date?
+
+    var isLiveChannel: Bool { request?.isLiveChannel == true }
 
     /// A channel rather than a file: nothing to seek within, and no end.
     ///
@@ -55,6 +66,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     /// labelled LIVE on the strength of the one moment it couldn't answer.
     /// Anything with a duration is a recording, whatever else it claims.
     var isLive: Bool {
+        if isLiveChannel { return true }
         guard duration == nil, !isSeekable else { return false }
         guard let playingSince else { return false }
 
@@ -65,6 +77,58 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     /// its word that it has no end.
     private static let liveVerdictDelay: TimeInterval = 4
     @Published var currentTime: Double = 0
+
+    /// The episode's intro, recap and credits, once IntroDB has answered.
+    @Published private var skipSegments: [SkipSegment] = []
+    private var skipFetch: Task<Void, Never>?
+    /// The one just skipped. The engine can report an old time or two while it
+    /// seeks, which would flash the button back up.
+    private var justSkipped: (segment: SkipSegment, at: Date)?
+
+    /// The intro or recap playing right now, if it can be skipped.
+    var activeSkip: SkipSegment? {
+        guard hasShownPicture, !isHoldingForIntro, !isScrubbing, isSeekable, let duration else { return nil }
+        guard SkipIntroSetting.isEnabled,
+              let segment = skipSegments.first(where: { $0.kind != .credits && $0.end < duration && $0.offersSkip(at: currentTime) })
+        else { return nil }
+        if let justSkipped, justSkipped.segment == segment,
+           Date().timeIntervalSince(justSkipped.at) < 3 { return nil }
+        return segment
+    }
+
+    /// With no credits time to go on, the last moments stand in for them.
+    private static let assumedCredits: Double = 30
+
+    /// The credits are rolling and another episode follows.
+    var offersNextEpisode: Bool {
+        guard request?.nextEpisode != nil, hasShownPicture, !isHoldingForIntro, !isScrubbing,
+              isSeekable, let duration, duration >= Self.placeholderCeiling else { return false }
+        // A time from a longer or shorter cut of the episode is no use here.
+        let known = skipSegments.first { $0.kind == .credits }?.start
+        let start = known.flatMap { $0 > duration * 0.7 && $0 < duration ? $0 : nil }
+            ?? duration - Self.assumedCredits
+        return currentTime >= start
+    }
+
+    /// Leaving during the credits counts as having watched the episode, or it
+    /// would sit on Continue Watching with a minute to go.
+    private var countsAsFinished = false
+
+    func markFinished() { countsAsFinished = true }
+
+    func skip(_ segment: SkipSegment) {
+        justSkipped = (segment, Date())
+        seek(toSeconds: segment.end)
+    }
+
+    private func loadSkipSegments(for request: PlaybackRequest) {
+        guard let lookup = request.skipLookup else { return }
+        skipFetch = Task { [weak self] in
+            let found = await SkipSegments.fetch(lookup)
+            guard !Task.isCancelled else { return }
+            self?.skipSegments = found
+        }
+    }
 
     @Published private(set) var audioTracks: [MediaTrack] = []
     @Published private(set) var textTracks: [MediaTrack] = []
@@ -85,7 +149,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     /// and the menu hides them on the one that doesn't.
     @Published private(set) var subtitleDelay: Double = 0
     @Published private(set) var audioDelay: Double = 0
-    @Published private(set) var subtitleScale: Double = 1
+    @Published private(set) var subtitleScale: Double = SubtitleMemory.scale
     @Published private(set) var supportsTrackAlignment = false
 
     /// True while the viewer is holding the picture down to run at 2×, the way
@@ -97,6 +161,9 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     @Published var notice: String?
 
     var isPlaying: Bool { phase == .playing }
+
+    /// How likely the source being opened is to start, once it is known which.
+    var loadChance: Int? { LoadChance.shared.percent(opening: currentAddress) }
 
     /// Held while the viewer drags the scrubber so incoming time updates
     /// don't fight the thumb.
@@ -120,6 +187,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
 
     /// Sources still to try, best first, consumed as each one fails.
     private var alternates: [PlaybackAlternate] = []
+    private var nextTorrents: [Stream] = []
     /// Where to pick up after a failover, so a swapped source resumes on the
     /// frame the dead one stopped at rather than at the resume point on disk —
     /// which is rounded to the second and not written at all in the first
@@ -130,6 +198,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     /// an error or a state change, so without this a dead source hangs on the
     /// spinner indefinitely — which is the failure this whole queue exists for.
     private var openWatchdog: Task<Void, Never>?
+    private var freezeWatch: Task<Void, Never>?
     /// The in-flight pre-open dial of the current address. Cancelled whenever
     /// the engine is pointed somewhere else, so a late verdict can never speak
     /// for a source that is no longer being opened.
@@ -159,6 +228,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     }
     /// How long a source gets to produce a picture before its turn is over.
     private static let openTimeout: Double = 12
+    private static let torrentOpenTimeout: Double = 40
     private static let resumeOpenTimeout: Double = 25
     /// The rate to go back to when a press-and-hold ends.
     private var rateBeforeBoost: Float = 1
@@ -185,6 +255,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
         self.request = request
         self.surface = view
         alternates = request.alternates
+        nextTorrents = request.nextTorrents
         minted = request.mintedAt.map { (request.url, $0) }
 
         configureAudioSession()
@@ -196,6 +267,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
 
         readVolume()
         configureRemoteCommands()
+        loadSkipSegments(for: request)
     }
 
     /// The engine every source is opened on, unless the device cannot build it.
@@ -218,8 +290,8 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
         if !next.supportsTrackAlignment {
             subtitleDelay = 0
             audioDelay = 0
-            subtitleScale = 1
         }
+        _ = next.setSubtitleScale(subtitleScale)
     }
 
     /// Checks an address is still good, then points the engine at it.
@@ -311,15 +383,21 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
         }
 
         engine.attach(to: view)
+        // Silent until the intro is over, or a moment of the film is heard
+        // between its first frame and the pause.
+        if wantsIntro { engine.isMuted = true }
         engine.open(url: url, headers: headers, startAt: resumeTarget)
         startOpenWatchdog()
     }
 
     func stop() {
         recordProgress(final: true)
+        LoadChance.shared.abandon()
         noticeDismissal?.cancel()
         openWatchdog?.cancel()
+        freezeWatch?.cancel()
         linkCheck?.cancel()
+        skipFetch?.cancel()
         engine?.delegate = nil
         engine?.teardown()
         let centre = MPRemoteCommandCenter.shared()
@@ -350,6 +428,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
         // engine choice is reset with it: a source that only failed because the
         // link was cold deserves the better path again.
         alternates = request.alternates
+        nextTorrents = request.nextTorrents
         hasReRequested = false
         preferredEngineFailed = false
         pendingResume = currentTime > 1 ? currentTime : nil
@@ -419,13 +498,13 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     /// yet — the very first source can fail its link check before `start` ever
     /// claims one, and its alternates deserve the same walk.
     private func failOver(reason: String, into view: PlatformView? = nil) -> Bool {
-        guard !alternates.isEmpty, let view = view ?? surface else { return false }
+        guard !(alternates.isEmpty && nextTorrents.isEmpty), let view = view ?? surface else { return false }
 
-        let next = alternates.removeFirst()
+        LoadChance.shared.sourceFailed(url: currentAddress)
         // Taken before the engine is torn down, since stopping resets the clock.
         let resumeAt = pendingResume ?? announceResumeWhenPlaying ?? (currentTime > 1 ? currentTime : nil)
 
-        print("[player] failing over (\(reason)); \(alternates.count) source(s) left")
+        print("[player] failing over (\(reason)); \(nextTorrents.count) torrent(s), \(alternates.count) other source(s) left")
 
         pendingResume = resumeAt
         hasAppliedTrackPreference = false
@@ -440,8 +519,46 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
         subtitleCues = []
 
         engine.halt()
-        load(url: next.url, headers: next.headers, into: view)
+        openWatchdog?.cancel()
+        if nextTorrents.isEmpty {
+            let next = alternates.removeFirst()
+            load(url: next.url, headers: next.headers, into: view)
+        } else {
+            openNextTorrent(into: view)
+        }
         return true
+    }
+
+    /// Opens the next torrent in the queue, and the one after it if that one
+    /// gives nothing; then whatever `failOver` has left.
+    private func openNextTorrent(into view: PlatformView) {
+        linkCheck?.cancel()
+        let season = request?.season, episode = request?.episode
+        linkCheck = Task { [weak self] in
+            while let self, !self.nextTorrents.isEmpty {
+                let stream = self.nextTorrents.removeFirst()
+                guard let magnet = TorrentPlayback.magnet(for: stream) else { continue }
+                let opened = try? await TorrentPlayback.shared.open(
+                    magnet: magnet, fileIndex: stream.fileIdx, season: season, episode: episode, status: { _ in }
+                )
+                guard !Task.isCancelled else {
+                    // Closed meanwhile, so nobody is left to stop it.
+                    if opened != nil { TorrentPlayback.shared.stop() }
+                    return
+                }
+                guard let opened else {
+                    LoadChance.shared.record(LoadChance.kind(of: stream), started: false)
+                    continue
+                }
+                LoadChance.shared.begin(url: opened.url, kind: LoadChance.kind(of: stream))
+                self.load(url: opened.url, headers: [:], into: view)
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            if !self.failOver(reason: "no torrent left", into: view) {
+                self.exhausted("This title wouldn't load. Try a different source.")
+            }
+        }
     }
 
     /// Asks the addons for this title again and reopens on a fresh address.
@@ -503,6 +620,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     /// that expired before it started fails at the check, and both are fixed
     /// by the same fresh address.
     private func exhausted(_ message: String) {
+        LoadChance.shared.sourceFailed(url: currentAddress)
         guard !hasReRequested,
               request?.refresh != nil,
               let view = surface,
@@ -529,10 +647,14 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
             // Opening deep into a file costs a ranged read at a far offset,
             // which a debrid host can take a good while to answer; a resume
             // gets longer before it is written off.
-            let wait = self?.announceResumeWhenPlaying == nil ? Self.openTimeout : Self.resumeOpenTimeout
+            // A torrent is only opened once it is arriving, so a slow start is
+            // the swarm fetching the right part, not a dead source.
+            let isTorrent = self?.currentAddress?.host == "127.0.0.1"
+            let wait = isTorrent ? Self.torrentOpenTimeout
+                : self?.announceResumeWhenPlaying == nil ? Self.openTimeout : Self.resumeOpenTimeout
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, let self, self.phase == .opening else { return }
-            let reason = "no picture in \(Int(Self.openTimeout))s"
+            let reason = "no picture in \(Int(wait))s"
             if self.fallBackToOtherEngine(reason: reason) { return }
             if !self.failOver(reason: reason) {
                 self.exhausted(
@@ -544,7 +666,25 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
 
     // MARK: Transport
 
+    /// The intro ended or was skipped: the film carries on from its first frame.
+    func finishIntro() {
+        guard isHoldingForIntro else { return }
+        introDone = true
+        isHoldingForIntro = false
+        engine.isMuted = false
+        // A source that died during the intro is already being replaced; the
+        // next one starts by itself.
+        guard engineReadyBehindIntro else { return }
+        engineReadyBehindIntro = false
+        engine.play()
+        engineDidStartPlaying(engine)
+    }
+
+    /// The engine under the intro has a picture, as opposed to being reopened.
+    private var engineReadyBehindIntro = false
+
     func togglePlayPause() {
+        if isHoldingForIntro { finishIntro(); return }
         // Whatever a hold was doing, it is over: the picture is being stopped
         // or started by hand.
         endSpeedBoost()
@@ -561,7 +701,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     }
 
     func play() {
-        guard !engine.isPlaying else { return }
+        guard !isHoldingForIntro, !engine.isPlaying else { return }
         engine.play()
         phase = .playing
         updateNowPlaying()
@@ -575,7 +715,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     }
 
     func jump(_ seconds: Double) {
-        guard isSeekable else { return }
+        guard !isHoldingForIntro, isSeekable else { return }
         let target = max(0, min(duration ?? .greatestFiniteMagnitude, currentTime + seconds))
         engine.seek(toSeconds: target)
         // An engine reports the new time on its own schedule; moving the
@@ -590,6 +730,48 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
         engine.seek(toSeconds: max(0, min(duration, seconds)))
         currentTime = seconds
         updateNowPlaying()
+    }
+
+    /// The engine can stop dead and still say it is playing, mostly close to
+    /// the end of a file after a jump. Left alone the film never finishes, so
+    /// Watch Next and the next episode never come. A small seek usually frees
+    /// it; when that fails in the last minute, the title is over.
+    private func watchForFreeze() {
+        guard freezeWatch == nil else { return }
+        freezeWatch = Task { [weak self] in
+            var lastTime = -1.0
+            var stillFor = 0
+            var nudgedAt: Double?
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, let self else { return }
+                guard phase == .playing, isSeekable, !isBuffering, !isScrubbing, !isHoldingForIntro,
+                      let engine, let duration, duration >= Self.placeholderCeiling else {
+                    stillFor = 0
+                    continue
+                }
+                if abs(currentTime - lastTime) > 0.05 {
+                    lastTime = currentTime
+                    stillFor = 0
+                    continue
+                }
+                stillFor += 2
+                guard stillFor >= 8 else { continue }
+                stillFor = 0
+
+                let hasBeenNudged = nudgedAt.map { abs(currentTime - $0) < 3 } ?? false
+                let remaining = duration - currentTime
+                if remaining < 2 || (hasBeenNudged && remaining < 60) {
+                    print("[player] frozen \(Int(remaining))s from the end: treating it as finished")
+                    engineDidEnd(engine)
+                } else if !hasBeenNudged {
+                    print("[player] frozen while playing: nudging")
+                    let target = min(duration, currentTime + 1)
+                    nudgedAt = target
+                    engine.seek(toSeconds: target)
+                }
+            }
+        }
     }
 
     func setRate(_ value: Float) {
@@ -638,6 +820,36 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
         engine.setFit(value)
     }
 
+    /// "1080p · EAC3": what is actually playing, not what its name claims.
+    var details: String {
+        guard let engine else { return "" }
+        return [engine.pictureSize.flatMap(Self.quality), engine.audioFormat?.uppercased()]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    /// Judged by width as well as height, since a wide film is stored without
+    /// its black bars: 1920 by 800 is a 1080p copy.
+    private static func quality(_ size: CGSize) -> String? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        if size.width >= 3200 || size.height >= 1800 { return "4K" }
+        if size.width >= 2300 || size.height >= 1300 { return "1440p" }
+        if size.width >= 1700 || size.height >= 1000 { return "1080p" }
+        if size.width >= 1100 || size.height >= 700 { return "720p" }
+        return "\(Int(size.height))p"
+    }
+
+    /// There is another copy of this title to move to.
+    var canSwitchSource: Bool { !(alternates.isEmpty && nextTorrents.isEmpty) }
+
+    /// The viewer doesn't like this copy: the next best one takes over from
+    /// the same moment. Not held against the source, which did load.
+    func switchSource() {
+        guard canSwitchSource, hasShownPicture else { return }
+        LoadChance.shared.abandon()
+        failOver(reason: "the viewer asked for another copy")
+    }
+
     /// The one-key toggle AVPlayer puts behind its zoom glyph.
     func toggleFill() {
         setFit(fit == .fill ? .fit : .fill)
@@ -677,11 +889,13 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
             engine.selectAudioTrack(id: track.trackId)
         } else {
             engine.selectTextTrack(id: track.trackId)
+            SubtitleMemory.choice = track.language?.nilWhenEmpty ?? SubtitleMemory.on
         }
         refreshTracks()
     }
 
     func disableSubtitles() {
+        SubtitleMemory.choice = SubtitleMemory.off
         engine.disableSubtitles()
         subtitleCues = []
         refreshTracks()
@@ -710,6 +924,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
     func setSubtitleScale(_ scale: Double) {
         let value = max(0.5, min(2.5, scale))
         subtitleScale = value
+        SubtitleMemory.scale = value
         // The engine that draws its own cues is told; the one whose cues this
         // app draws is not, because `SubtitleOverlay` reads the same dial.
         _ = engine.setSubtitleScale(value)
@@ -731,7 +946,8 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
 
         let choice = TrackPreference.choose(audioTracks: audio, textTracks: text)
         if let track = choice.audio { engine.selectAudioTrack(id: track.trackId) }
-        if let subtitle = choice.subtitle {
+        let wanted = SubtitleMemory.apply(to: choice, textTracks: text)
+        if let subtitle = wanted {
             engine.selectTextTrack(id: subtitle.trackId)
         } else {
             engine.disableSubtitles()
@@ -836,13 +1052,15 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
         // A clip this short is a host's "not cached yet" placeholder, never
         // the title itself; recording it would mark the film as finished.
         guard let request, let duration, duration >= Self.placeholderCeiling else { return }
-        PlaybackProgress.record(key: request.resumeKey, seconds: currentTime, duration: duration)
+        let seconds = countsAsFinished ? duration : currentTime
+        PlaybackProgress.record(key: request.resumeKey, seconds: seconds, duration: duration)
+        // The title page is still underneath, showing where things stood before.
+        if final { NotificationCenter.default.post(name: PlayerExit.saved, object: nil) }
 
         // And outward, so the Continue Watching shelf — here and on every other
         // device on this account — knows what this one just watched. Throttled
         // inside the sync; the write on the way out is not.
         let key = request.resumeKey
-        let seconds = currentTime
         Task {
             await WatchProgressSync.shared.record(
                 resumeKey: key,
@@ -967,6 +1185,7 @@ final class NuvioPlayerModel: NSObject, ObservableObject {
 extension NuvioPlayerModel: PlaybackEngineDelegate {
     func engineDidBeginOpening(_ engine: PlaybackEngine) {
         guard isCurrent(engine) else { return }
+        engineReadyBehindIntro = false
         if phase != .opening { phase = .opening }
     }
 
@@ -977,12 +1196,26 @@ extension NuvioPlayerModel: PlaybackEngineDelegate {
         // the other engine.
         openWatchdog?.cancel()
         hasTriedFallbackForCurrentSource = true
+        // Loaded, so this is the moment for the intro: it plays over the
+        // waiting film, which then starts with nothing left to load.
+        if wantsIntro {
+            engine.pause()
+            engineReadyBehindIntro = true
+            if !isHoldingForIntro {
+                LoadChance.shared.pictureStarted(url: currentAddress)
+                isHoldingForIntro = true
+            }
+            return
+        }
         phase = .playing
         bufferingDelay?.cancel()
         bufferingDelay = nil
         isBuffering = false
         isSeekable = engine.isSeekable
         if playingSince == nil { playingSince = Date() }
+        LoadChance.shared.pictureStarted(url: currentAddress)
+        if !hasShownPicture { hasShownPicture = true }
+        watchForFreeze()
         // An engine opens every source at 1×, so a speed set before this one
         // started — or carried over from the source it replaced — has to be
         // put back or the label and the picture disagree.
@@ -994,7 +1227,7 @@ extension NuvioPlayerModel: PlaybackEngineDelegate {
     }
 
     func engineDidPause(_ engine: PlaybackEngine) {
-        guard isCurrent(engine) else { return }
+        guard isCurrent(engine), !isHoldingForIntro else { return }
         phase = .paused
         updateNowPlaying()
     }
@@ -1038,7 +1271,8 @@ extension NuvioPlayerModel: PlaybackEngineDelegate {
         }
         // Once the picture is moving, the engine reports small top-ups all the
         // time. Only a stall that lasts is worth putting a card over the video.
-        guard phase == .playing else {
+        // The same goes for a jump made while paused.
+        guard phase != .opening else {
             isBuffering = true
             return
         }
@@ -1227,13 +1461,26 @@ struct NuvioPlayerScreen: View {
     @State private var skipTotal: Double = 0
     @State private var skipReset: Task<Void, Never>?
     @State private var volumeExpanded = false
+    #if os(iOS) || os(macOS)
+    /// The picture is being pressed and held. SwiftUI clears this itself when
+    /// the gesture ends or is cancelled, so a hold can't outlive the press.
+    @GestureState private var isHoldingPicture = false
+    #endif
     /// The size of the player itself, not of the display. On a Mac the player
     /// fills a window that is rarely the size of the screen, and the skip
     /// gesture needs to know which half of *that* was tapped.
     @State private var size: CGSize = .zero
+    /// Seconds left on the next-episode card; nil while it is not showing.
+    @State private var nextCountdown: Int?
+    @State private var countdownTask: Task<Void, Never>?
+    @FocusState private var nextFocused: Bool
+    @FocusState private var skipFocused: Bool
+    /// What to offer after a film, found while it plays.
+    @State private var watchNext: [MetaItem] = []
+    @State private var showsWatchNext = false
     #if os(tvOS)
     @Namespace private var playerFocus
-    private enum TVFocus: Hashable { case play, scrubber }
+    private enum TVFocus: Hashable { case play, scrubber, wake }
     @FocusState private var tvFocus: TVFocus?
     /// Presses in a row on the time bar, which is what makes each step longer.
     @State private var scrubRun = 0
@@ -1291,15 +1538,28 @@ struct NuvioPlayerScreen: View {
                 .ignoresSafeArea()
             #endif
 
-            if case .failed(let message) = model.phase {
+            if showsWatchNext {
+                WatchNextScreen(
+                    items: watchNext, addonBaseURL: request.addonBaseURL,
+                    startsMuted: model.isMuted, open: openWatchNext, close: { close() }
+                )
+                .transition(.opacity)
+            } else if let seconds = nextCountdown, let label = request.nextEpisode {
+                nextEpisodeCard(label, seconds: seconds)
+            } else if case .failed(let message) = model.phase {
                 failure(message)
             } else {
-                if model.phase == .opening || model.isBuffering {
-                    // The controls sit in the middle of the picture; with them up
-                    // the status card moves under them instead of printing
-                    // through the play button.
+                if model.isHoldingForIntro {
+                    NuviOSIntro { model.finishIntro() }
+                } else if showsCinemaLoading {
+                    CinemaLoadingScreen(
+                        title: request.title, subtitle: request.subtitle,
+                        artwork: request.artwork, logo: request.logo,
+                        action: { close() }
+                    )
+                    .transition(.opacity)
+                } else if model.phase == .opening || model.isBuffering {
                     openingIndicator
-                        .offset(y: chromeVisible ? 130 : 0)
                 }
 
                 if skipTotal != 0 {
@@ -1310,11 +1570,13 @@ struct NuvioPlayerScreen: View {
                     boostBadge
                 }
 
-                if chromeVisible {
+                if chromeVisible, !showsCinemaLoading, !model.isHoldingForIntro {
                     chrome.transition(.opacity)
                 }
                 #if os(tvOS)
-                if !chromeVisible {
+                // The skip button takes focus instead while it is up, so one
+                // click skips; any swipe still brings the controls back.
+                if !chromeVisible, !showsCinemaLoading, !model.isHoldingForIntro, model.activeSkip == nil, !model.offersNextEpisode {
                     // With the chrome away nothing on screen could take focus,
                     // and a screen with nothing focused gets no remote input at
                     // all — so the controls could never be brought back. This
@@ -1326,9 +1588,23 @@ struct NuvioPlayerScreen: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(HiddenChromeWakeStyle())
+                    .focused($tvFocus, equals: .wake)
                     .ignoresSafeArea()
+                    // Claimed, not left to the focus engine: when the view
+                    // that had focus (the intro, the controls) is removed, it
+                    // can settle on nothing and the remote goes dead.
+                    .onAppear { claimFocus() }
                 }
                 #endif
+
+                if let segment = model.activeSkip {
+                    skipSegmentButton(segment.kind.label) { model.skip(segment) }
+                } else if model.offersNextEpisode {
+                    skipSegmentButton(SkipSegment.Kind.credits.label) {
+                        model.markFinished()
+                        playNext(byViewer: true)
+                    }
+                }
 
                 if let notice = model.notice {
                     noticeBanner(notice)
@@ -1336,7 +1612,7 @@ struct NuvioPlayerScreen: View {
             }
 
             #if os(iOS) || os(macOS)
-            keyboardShortcuts
+            if !showsWatchNext { keyboardShortcuts }
             #endif
         }
         // Always as large as whatever is presenting it — the whole window on a
@@ -1357,6 +1633,13 @@ struct NuvioPlayerScreen: View {
         .contentShape(Rectangle())
         .gesture(scrubGesture)
         .simultaneousGesture(boostGesture)
+        .onChange(of: isHoldingPicture) { _, holding in
+            if !holding {
+                model.endSpeedBoost()
+            } else if !model.isScrubbing, !showsWatchNext {
+                model.beginSpeedBoost()
+            }
+        }
         // A pointer is the Mac's idea of activity: the controls come back when
         // the mouse moves and retreat again when it settles, exactly as they
         // do over an AVPlayer view.
@@ -1367,14 +1650,23 @@ struct NuvioPlayerScreen: View {
             }
         }
         #else
+        .onChange(of: model.isHoldingForIntro) { _, holding in
+            if !holding { claimFocus() }
+        }
         .onPlayPauseCommand {
             // Mid-scrub, play/pause means "go there", as on the system player.
-            if scrubTarget != nil { commitTVScrub() } else { model.togglePlayPause() }
+            PlayerExit.autoAdvances = 0
+            if showsWatchNext { return }
+            if nextCountdown != nil { playNext(byViewer: true) }
+            else if scrubTarget != nil { commitTVScrub() } else { model.togglePlayPause() }
         }
         .onExitCommand {
             // Back peels one layer at a time: a scrub preview, then the
             // controls, and only a bare picture closes the film.
-            if scrubTarget != nil {
+            PlayerExit.autoAdvances = 0
+            if showsWatchNext || nextCountdown != nil || showsCinemaLoading {
+                close()
+            } else if scrubTarget != nil {
                 scrubTarget = nil
                 model.isScrubbing = false
                 tvFocus = .play
@@ -1388,7 +1680,8 @@ struct NuvioPlayerScreen: View {
         .onMoveCommand { direction in
             // With the controls up, left and right move between buttons; only
             // a bare picture treats them as a skip.
-            guard !chromeVisible else { return }
+            PlayerExit.autoAdvances = 0
+            guard !chromeVisible, nextCountdown == nil, !showsWatchNext else { return }
             switch direction {
             case .left: skip(by: -NuvioPlayerModel.skipInterval)
             case .right: skip(by: NuvioPlayerModel.skipInterval)
@@ -1398,6 +1691,18 @@ struct NuvioPlayerScreen: View {
             if direction == .up { focusPlay() }
         }
         #endif
+        .task {
+            guard request.isFeature, request.pageID != nil, PostPlaySetting.isEnabled else { return }
+            // Well clear of the opening, which needs the connection more.
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled else { return }
+            watchNext = await WatchNext.titles(for: request)
+            // Looked up now, so the first trailer starts without a wait.
+            for item in watchNext {
+                await TrailerioClient.shared.warm(
+                    imdbID: item.id, type: item.type, bases: TmdbSettings.shared.trailerBases)
+            }
+        }
         .onAppear {
             scheduleHide()
             #if os(iOS)
@@ -1410,6 +1715,7 @@ struct NuvioPlayerScreen: View {
         .onDisappear {
             hideTask?.cancel()
             skipReset?.cancel()
+            countdownTask?.cancel()
             model.stop()
             #if os(iOS)
             PlayerOrientation.release()
@@ -1422,46 +1728,170 @@ struct NuvioPlayerScreen: View {
             case .playing: scheduleHide()
             case .opening: break
             }
-            if phase == .ended { close() }
+            if phase == .ended {
+                if request.nextEpisode != nil {
+                    offerNextEpisode()
+                } else if !watchNext.isEmpty {
+                    hideTask?.cancel()
+                    // The film is over: let go of the sound and the stream
+                    // before the trailers start.
+                    model.stop()
+                    withAnimation(.easeInOut(duration: 0.5)) { showsWatchNext = true }
+                } else {
+                    close()
+                }
+            }
         }
+    }
+
+    // MARK: Watch next
+
+    private func openWatchNext(_ item: MetaItem) {
+        guard let pageID = request.pageID else { return }
+        let choice = WatchNextChoice(
+            pageID: pageID,
+            selection: MetaSelection(item: item, addonBaseURL: request.addonBaseURL, related: watchNext)
+        )
+        close()
+        // The page can only push once everything over it has gone: on a phone
+        // or a TV that is the player and then the picker.
+        #if os(macOS)
+        let delay = 0.3
+        #else
+        let delay = 1.2
+        #endif
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            NotificationCenter.default.post(name: WatchNextChoice.picked, object: choice)
+        }
+    }
+
+    // MARK: Next episode
+
+    /// After this many episodes with nobody touching the remote, ask first.
+    private static let unattendedLimit = 3
+
+    private var isAskingStillWatching: Bool { PlayerExit.autoAdvances >= Self.unattendedLimit }
+
+    private func offerNextEpisode() {
+        hideTask?.cancel()
+        chromeVisible = false
+        nextCountdown = 10
+        nextFocused = true
+        countdownTask?.cancel()
+        guard !isAskingStillWatching else { return }
+        countdownTask = Task { @MainActor in
+            while let left = nextCountdown, left > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                nextCountdown = left - 1
+            }
+            playNext(byViewer: false)
+        }
+    }
+
+    private func playNext(byViewer: Bool) {
+        countdownTask?.cancel()
+        PlayerExit.autoAdvances = byViewer ? 0 : PlayerExit.autoAdvances + 1
+        #if os(macOS)
+        let next = request.nextEpisodeID
+        // Another episode is coming, so a full-screen window stays that way.
+        close(leavingFullScreen: false)
+        // After the player has left the window, or the sheet opens beneath it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            NotificationCenter.default.post(name: PlayerExit.playNext, object: next)
+        }
+        #else
+        PlayerExit.wantsNext = true
+        close()
+        #endif
+    }
+
+    private func nextEpisodeCard(_ label: String, seconds: Int) -> some View {
+        VStack(spacing: 24) {
+            Text(isAskingStillWatching ? "Still watching?" : "Next episode in \(seconds)")
+                .font(.title2.weight(.bold).monospacedDigit())
+            Text(label)
+                .font(.headline)
+                .foregroundStyle(.white.opacity(0.75))
+            HStack(spacing: 30) {
+                Button("Play now") { playNext(byViewer: true) }
+                    .focused($nextFocused)
+                Button("Stop") {
+                    PlayerExit.autoAdvances = 0
+                    close()
+                }
+            }
+            .buttonStyle(.glass)
+        }
+        .foregroundStyle(.white)
+        .padding(48)
+        .glassEffect(PlayerChrome.reading, in: .rect(cornerRadius: 28))
+        .onAppear { nextFocused = true }
     }
 
     // MARK: States
 
+    /// The full loading screen, until this film's first picture.
+    private var showsCinemaLoading: Bool {
+        request.usesCinemaLoading && !model.hasShownPicture && model.phase == .opening
+    }
+
     private var openingIndicator: some View {
         VStack(spacing: 12) {
-            Text(model.phase == .opening ? "Starting stream" : "Buffering")
+            Text(model.phase == .opening ? "Starting…" : "Loading…")
                 .font(.callout.weight(.medium))
                 .foregroundStyle(.white.opacity(0.9))
             // A torrent says how it is getting on, so a slow start is not a mystery.
             TimelineView(.periodic(from: .now, by: 1)) { _ in
-                if let stats = TorrentPlayback.shared.stats {
-                    VStack(spacing: 8) {
-                        Group {
-                            if let buffered = stats.buffered {
-                                ProgressView(value: min(max(buffered, 0), 1))
-                            } else {
-                                ProgressView()
-                            }
-                        }
+                if let buffered = TorrentPlayback.shared.buffered {
+                    ProgressView(value: min(max(buffered, 0), 1))
                         .progressViewStyle(.linear)
                         .tint(.white)
                         .frame(width: 200)
-                        Text("\(stats.peers) peers · \(stats.speed)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.55))
-                    }
                 } else {
                     ProgressView()
                         .controlSize(.regular)
                         .tint(.white)
                 }
             }
+            if model.phase == .opening, let chance = model.loadChance {
+                Text("\(chance)% chance of loading")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.55))
+            }
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 20)
         .glassEffect(PlayerChrome.reading, in: .rect(cornerRadius: 22))
         .glassEffectTransition(.materialize)
+    }
+
+    /// "Skip Intro" or "Next Episode", bottom right, above the controls when
+    /// they are up.
+    private func skipSegmentButton(_ label: String, action: @escaping () -> Void) -> some View {
+        VStack {
+            Spacer(minLength: 0)
+            HStack {
+                Spacer(minLength: 0)
+                Button {
+                    action()
+                    scheduleHide()
+                } label: {
+                    SkipSegmentLabel(text: label, unit: unit)
+                }
+                .playerButtonStyle()
+                .focused($skipFocused)
+            }
+            #if os(tvOS)
+            // The full width, so pressing up from any control reaches it.
+            .focusSection()
+            #endif
+        }
+        .padding(.horizontal, sideInset)
+        .padding(.bottom, chromeVisible ? PlayerChrome.noticeLiftedInset : PlayerChrome.bottomInset)
+        .onAppear { if !chromeVisible { skipFocused = true } }
+        .onChange(of: chromeVisible) { _, visible in if !visible { skipFocused = true } }
+        .transition(.opacity)
     }
 
     private var skipBadge: some View {
@@ -1543,33 +1973,39 @@ struct NuvioPlayerScreen: View {
 
     // MARK: Chrome
 
-    /// Laid out the way the system player is: the picture dims under a flat
-    /// scrim, titles and the utility glyphs ride along the top, the transport
-    /// sits dead centre, and the time bar runs across the bottom.
-    @ViewBuilder
-    private var chrome: some View {
+    /// How wide a control is. Everything in the chrome is drawn in proportion
+    /// to this, so a bigger window gets the same layout, only larger.
+    private var unit: CGFloat {
         #if os(tvOS)
-        tvChrome
+        64
+        #elseif os(macOS)
+        min(max(size.width / 31, 38), 62)
         #else
-        standardChrome
+        min(max(size.width / 20, 38), 50)
         #endif
     }
 
-    #if os(tvOS)
-    /// The television's chrome, laid out the way the Apple TV player is: the
-    /// picture stays clear in the middle, everything sits in one band along the
-    /// bottom over a deep gradient, and the clock rides top-right. It goes
-    /// further than the system player in the places a sofa cares about: when
-    /// the film will end, and what the audio and
-    /// subtitles are set to, all readable without opening a menu.
-    private var tvChrome: some View {
+    private var sideInset: CGFloat {
+        #if os(tvOS)
+        60
+        #elseif os(macOS)
+        size.width * 0.055
+        #else
+        20
+        #endif
+    }
+
+    /// Laid out the way Apple's TV app is: close and sound along the top, and
+    /// along the bottom the title, the transport, the tracks and the time bar.
+    /// The middle of the picture stays clear.
+    private var chrome: some View {
         ZStack {
             LinearGradient(
                 stops: [
-                    .init(color: .black.opacity(0.55), location: 0),
-                    .init(color: .clear, location: 0.2),
-                    .init(color: .clear, location: 0.45),
-                    .init(color: .black.opacity(0.85), location: 1)
+                    .init(color: .black.opacity(0.45), location: 0),
+                    .init(color: .clear, location: 0.22),
+                    .init(color: .clear, location: 0.55),
+                    .init(color: .black.opacity(0.7), location: 1)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -1577,48 +2013,193 @@ struct NuvioPlayerScreen: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
 
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Spacer()
-                    clockLabel
+            // One container, so the pieces are lit and sampled together and
+            // flow into each other as they grow, like the volume bar.
+            GlassEffectContainer(spacing: unit * 0.25) {
+                VStack(spacing: 0) {
+                    topBar
+                    Spacer(minLength: 0)
+                    controlRow
+                        .padding(.bottom, unit * 0.4)
+                    timeRow
                 }
-                .padding(.top, PlayerChrome.topInset)
-
-                Spacer(minLength: 0)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(request.title)
-                        .font(.system(size: 52, weight: .bold))
-                        .lineLimit(1)
-                    if let subtitle = request.subtitle {
-                        Text(subtitle)
-                            .font(.title3)
-                            .foregroundStyle(.white.opacity(0.75))
-                            .lineLimit(1)
-                    }
-                }
-                .shadow(color: .black.opacity(0.5), radius: 10, y: 2)
-                .padding(.bottom, 28)
-
-                tvScrubber
-                    .padding(.bottom, 30)
-
-                tvControlRow
             }
-            .padding(.horizontal, PlayerChrome.edgeInset)
+            .padding(.horizontal, sideInset)
+            .padding(.top, PlayerChrome.topInset)
             .padding(.bottom, PlayerChrome.bottomInset)
         }
         .foregroundStyle(.white)
     }
 
-    /// The time bar, reached by pressing up from the buttons. Left and right
+    private var topBar: some View {
+        HStack(spacing: 0) {
+            GlassGroup {
+                RoundIcon("xmark", label: "Close", diameter: unit) { close() }
+                #if os(macOS)
+                RoundIcon(
+                    isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                    label: isFullScreen ? "Exit Full Screen" : "Enter Full Screen",
+                    diameter: unit
+                ) { MacFullScreen.toggle() }
+                #endif
+            }
+
+            Spacer(minLength: 0)
+
+            #if os(iOS) || os(macOS)
+            GlassGroup { volumeControl }
+            #endif
+        }
+    }
+
+    /// The title, the transport in the middle, and the tracks. The two sides
+    /// share the width evenly, so the transport is always centred.
+    private var controlRow: some View {
+        HStack(alignment: .bottom, spacing: unit * 0.5) {
+            VStack(alignment: .leading, spacing: unit * 0.06) {
+                Text(request.title)
+                    .font(.system(size: unit * 0.5, weight: .bold))
+                titleDetail
+                    .font(.system(size: unit * 0.31, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .lineLimit(1)
+            .shadow(color: .black.opacity(0.4), radius: 6, y: 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            transport
+
+            GlassGroup {
+                SteadyMenu(key: "\(unit) \(model.audioTracks)") { audioMenu }.equatable()
+                SteadyMenu(key: "\(unit) \(model.textTracks)") { subtitleMenu }.equatable()
+                SteadyMenu(key: moreMenuKey) { moreMenu }.equatable()
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        #if os(tvOS)
+        .focusSection()
+        .focusScope(playerFocus)
+        #endif
+    }
+
+    /// The episode, and when it will be over.
+    private var titleDetail: some View {
+        HStack(spacing: 0) {
+            if let subtitle = request.subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                if canSeek { Text(" · ") }
+            }
+            if canSeek, let duration = model.duration {
+                endsAtLabel(remaining: max(0, duration - (scrubTarget ?? model.currentTime)))
+                    .layoutPriority(1)
+            }
+        }
+    }
+
+    private var canSeek: Bool {
+        model.isSeekable && !model.isLiveChannel && (model.duration ?? 0) > 0
+    }
+
+    private var transport: some View {
+        HStack(spacing: unit * 0.4) {
+            if canSeek {
+                RoundIcon("gobackward.10", label: "Back 10 seconds", diameter: unit) {
+                    skip(by: -NuvioPlayerModel.skipInterval)
+                }
+                .glassEffect(PlayerChrome.control, in: .circle)
+            }
+
+            RoundIcon(
+                model.isPlaying ? "pause.fill" : "play.fill",
+                label: model.isPlaying ? "Pause" : "Play",
+                diameter: unit * 1.4
+            ) {
+                model.togglePlayPause()
+                scheduleHide()
+            }
+            #if os(tvOS)
+            .prefersDefaultFocus(true, in: playerFocus)
+            .focused($tvFocus, equals: .play)
+            #endif
+            .glassEffect(PlayerChrome.control, in: .circle)
+
+            if canSeek {
+                RoundIcon("goforward.10", label: "Forward 10 seconds", diameter: unit) {
+                    skip(by: NuvioPlayerModel.skipInterval)
+                }
+                .glassEffect(PlayerChrome.control, in: .circle)
+            }
+        }
+    }
+
+    /// Time so far, the bar, and what is left.
+    @ViewBuilder
+    private var timeRow: some View {
+        let position = scrubTarget ?? model.currentTime
+
+        HStack(spacing: unit * 0.35) {
+            if model.isLiveChannel || model.isLive {
+                Circle().fill(.red).frame(width: unit * 0.16, height: unit * 0.16)
+                Text("LIVE").fontWeight(.bold)
+                Spacer(minLength: 0)
+            } else if let duration = model.duration, canSeek {
+                Text(NuvioPlayerModel.timecode(position))
+                #if os(tvOS)
+                tvScrubber(position: position, duration: duration)
+                #else
+                timeBar(position: position, duration: duration)
+                #endif
+                Text("-" + NuvioPlayerModel.timecode(max(0, duration - position)))
+            } else {
+                // The stream hasn't said how long it is yet.
+                Text(NuvioPlayerModel.timecode(position))
+                Capsule()
+                    .fill(.white.opacity(0.25))
+                    .frame(height: unit * 0.14)
+            }
+        }
+        .font(.system(size: unit * 0.31, weight: .medium).monospacedDigit())
+        .foregroundStyle(.white.opacity(0.85))
+        .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+    }
+
+    private func timeBar(position: Double, duration: Double) -> some View {
+        TimeBar(
+            position: min(position, duration),
+            duration: duration,
+            isScrubbing: scrubTarget != nil || model.isScrubbing || scrubberFocused,
+            unit: unit,
+            onScrub: { target in
+                model.isScrubbing = true
+                scrubTarget = target
+                revealChrome(autoHide: false)
+            },
+            onCommit: { target in
+                model.seek(toSeconds: target)
+                scrubTarget = nil
+                model.isScrubbing = false
+                scheduleHide()
+            }
+        )
+    }
+
+    /// "Ends 10:42 PM", ticking with the clock and allowing for the rate.
+    private func endsAtLabel(remaining: Double) -> some View {
+        TimelineView(.everyMinute) { context in
+            let rate = model.rate > 0 ? Double(model.rate) : 1
+            let end = context.date.addingTimeInterval(remaining / rate)
+            Text("\(rate == 1 ? "" : "\(String(format: "%g", rate))× · ")Ends at \(end.formatted(date: .omitted, time: .shortened))")
+        }
+    }
+
+    #if os(tvOS)
+    /// The time bar, reached by pressing down from the buttons. Left and right
     /// move a preview point with no limit, each step longer the longer the
     /// viewer keeps going; Select (or play/pause) jumps there, and leaving
     /// the bar drops the preview.
-    private var tvScrubber: some View {
+    private func tvScrubber(position: Double, duration: Double) -> some View {
         Button { commitTVScrub() } label: {
-            scrubber
-                .padding(.vertical, 12)
+            timeBar(position: position, duration: duration)
                 .contentShape(Rectangle())
         }
         .buttonStyle(HiddenChromeWakeStyle())
@@ -1680,272 +2261,19 @@ struct NuvioPlayerScreen: View {
         DispatchQueue.main.async { tvFocus = .play }
     }
 
-    /// One row of labelled glass pills. Play/pause leads, so it is where focus
-    /// lands and a click of the remote does what the viewer expects.
-    private var tvControlRow: some View {
-        GlassEffectContainer(spacing: 18) {
-            HStack(spacing: 18) {
-                Button {
-                    model.togglePlayPause()
-                    scheduleHide()
-                } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 28, weight: .semibold))
-                        .frame(width: 50, height: 50)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
-                .prefersDefaultFocus(true, in: playerFocus)
-                .focused($tvFocus, equals: .play)
-
-                subtitleMenu
-                audioMenu
-                speedMenu
-                fitMenu
-
-                // No Close: the remote's Back leaves the film.
-                Spacer(minLength: 0)
-            }
-        }
-        .focusScope(playerFocus)
-    }
-    #endif
-
-    private var standardChrome: some View {
-        ZStack {
-            // Clear glass carries no opacity of its own, so the legibility has
-            // to come from the content behind it — which is exactly the trade
-            // Apple's own media controls make. The flat dim is lighter than it
-            // was, because the glass now does the separating and a heavy scrim
-            // on top of it just makes the picture muddy; the gradients stay,
-            // banked where the controls actually sit.
-            Color.black.opacity(0.18)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-
-            LinearGradient(
-                colors: [.black.opacity(0.6), .clear, .clear, .black.opacity(0.7)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-
-            VStack(spacing: 0) {
-                topBar
-                Spacer(minLength: 0)
-                bottomBar
-            }
-
-            #if os(iOS) || os(macOS)
-            transportRow
-            #endif
-        }
-        .foregroundStyle(.white)
-    }
-
-    private var topBar: some View {
-        HStack(alignment: .center, spacing: PlayerChrome.glyphSpacing) {
-            #if os(macOS)
-            RoundIcon("xmark", label: "Close") { close() }
-            #elseif os(iOS)
-            RoundIcon("chevron.down", label: "Close") { close() }
-            #endif
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(request.title)
-                    .font(PlayerChrome.titleFont)
-                    .lineLimit(1)
-                if let subtitle = request.subtitle {
-                    Text(subtitle)
-                        .font(PlayerChrome.subtitleFont)
-                        .foregroundStyle(.white.opacity(0.65))
-                        .lineLimit(1)
-                }
-            }
-            .shadow(color: .black.opacity(0.45), radius: 6, y: 1)
-
-            Spacer(minLength: 12)
-
-            // One container, so the utility glyphs read as a single grouped
-            // control the way a 26 toolbar does — the glass flows between
-            // neighbours instead of each button being its own frosted disc.
-            GlassEffectContainer(spacing: PlayerChrome.glassMergeDistance) {
-                HStack(spacing: PlayerChrome.glyphSpacing) {
-                    #if os(iOS) || os(macOS)
-                    volumeControl
-                    #endif
-                    audioMenu
-                    subtitleMenu
-                    speedMenu
-                    #if os(macOS)
-                    // On a Mac full screen replaces the zoom menu.
-                    RoundIcon(
-                        isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                        label: isFullScreen ? "Exit Full Screen" : "Enter Full Screen"
-                    ) { MacFullScreen.toggle() }
-                    #else
-                    fitMenu
-                    #endif
-                }
-            }
-
-            #if os(tvOS)
-            clockLabel
-                .padding(.horizontal, 6)
-
-            // Deliberately outside the group: close is the one control that is
-            // not a playback setting, and Apple separates it for that reason.
-            RoundIcon("xmark", label: "Close") { close() }
-            #endif
-        }
-        .padding(.horizontal, PlayerChrome.edgeInset)
-        .padding(.top, PlayerChrome.topInset)
-    }
-
-    /// The three transport glyphs. Centred over the picture on iOS, the way
-    /// AVPlayer places them; folded into the bottom panel on tvOS, where the
-    /// remote does the seeking and the panel is the only focusable region.
-    private var transportRow: some View {
-        GlassEffectContainer(spacing: PlayerChrome.glassMergeDistance) {
-            transportGlyphs
-        }
-    }
-
-    private var transportGlyphs: some View {
-        HStack(spacing: PlayerChrome.transportSpacing) {
-            RoundIcon("gobackward.10", label: "Back 10 seconds", size: .transport) {
-                skip(by: -NuvioPlayerModel.skipInterval)
-            }
-
-            Button {
-                model.togglePlayPause()
-                scheduleHide()
-            } label: {
-                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: PlayerChrome.playGlyphSize, weight: .medium))
-                    .frame(width: PlayerChrome.playFrame, height: PlayerChrome.playFrame)
-                    .contentShape(Rectangle())
-                    // The glyph swaps in place rather than the button redrawing,
-                    // which is what keeps the glass from re-forming on every
-                    // play/pause.
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
-
-            RoundIcon("goforward.10", label: "Forward 10 seconds", size: .transport) {
-                skip(by: NuvioPlayerModel.skipInterval)
+    /// Puts focus back in the player if nothing on screen has it. Tried again
+    /// a few times, since a view can't take focus until it has been laid out.
+    private func claimFocus() {
+        Task { @MainActor in
+            for _ in 0..<5 {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !model.isHoldingForIntro, !showsWatchNext, nextCountdown == nil,
+                      tvFocus == nil, !skipFocused else { return }
+                tvFocus = chromeVisible ? .play : .wake
             }
         }
     }
 
-    private var bottomBar: some View {
-        VStack(spacing: PlayerChrome.bottomStackSpacing) {
-            #if os(tvOS)
-            transportRow
-            #endif
-            scrubber
-        }
-        .padding(.horizontal, PlayerChrome.edgeInset)
-        .padding(.bottom, PlayerChrome.bottomInset)
-    }
-
-    /// The system player's time bar: a plain capsule with the elapsed and
-    /// remaining times tucked underneath it, thickening while it is dragged.
-    @ViewBuilder
-    private var scrubber: some View {
-        let position = scrubTarget ?? model.currentTime
-
-        VStack(spacing: 6) {
-            if let duration = model.duration, duration > 0, model.isSeekable {
-                TimeBar(
-                    position: min(position, duration),
-                    duration: duration,
-                    isScrubbing: scrubTarget != nil || model.isScrubbing || scrubberFocused,
-                    onScrub: { target in
-                        model.isScrubbing = true
-                        scrubTarget = target
-                        revealChrome(autoHide: false)
-                    },
-                    onCommit: { target in
-                        model.seek(toSeconds: target)
-                        scrubTarget = nil
-                        model.isScrubbing = false
-                        scheduleHide()
-                    }
-                )
-
-                HStack {
-                    Text(NuvioPlayerModel.timecode(position))
-                    Spacer(minLength: 0)
-                    if model.rate != 1 {
-                        Text("\(String(format: "%g", model.rate))×")
-                            .fontWeight(.semibold)
-                        Spacer(minLength: 0)
-                    }
-                    // When it finishes, in wall-clock time — the question a
-                    // viewer on the sofa is actually asking of the remaining time.
-                    endsAtLabel(remaining: max(0, duration - position))
-                    Spacer(minLength: 0)
-                    Text("-" + NuvioPlayerModel.timecode(max(0, duration - position)))
-                }
-                .font(PlayerChrome.timecodeFont)
-                .foregroundStyle(.white.opacity(0.75))
-            } else {
-                // Nothing to scrub through — either because there is no end to
-                // scrub towards, or because the stream hasn't said yet.
-                Capsule()
-                    .fill(.white.opacity(0.28))
-                    .frame(height: PlayerChrome.barHeight)
-                    .frame(maxWidth: .infinity)
-
-                HStack {
-                    Text(NuvioPlayerModel.timecode(position))
-                    Spacer(minLength: 0)
-                    // Only a stream that has actually been judged live says
-                    // so. A recording still working out its own length shows
-                    // its elapsed time and nothing else, rather than calling
-                    // itself a channel for the second it takes to answer.
-                    if model.isLive {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(.red)
-                                .frame(width: 6, height: 6)
-                            Text("LIVE").fontWeight(.bold)
-                        }
-                    }
-                }
-                .font(PlayerChrome.timecodeFont)
-                .foregroundStyle(.white.opacity(0.75))
-            }
-        }
-    }
-
-    /// "Ends at 10:42 PM", ticking with the clock and allowing for the rate.
-    private func endsAtLabel(remaining: Double) -> some View {
-        TimelineView(.everyMinute) { context in
-            let rate = model.rate > 0 ? Double(model.rate) : 1
-            let end = context.date.addingTimeInterval(remaining / rate)
-            Text("Ends at \(end.formatted(date: .omitted, time: .shortened))")
-                .foregroundStyle(.white.opacity(0.6))
-        }
-    }
-
-    #if os(tvOS)
-    /// The time of day, top right — the system player shows it, and on a TV
-    /// there is no status bar to look at instead.
-    private var clockLabel: some View {
-        TimelineView(.everyMinute) { context in
-            Text(context.date.formatted(date: .omitted, time: .shortened))
-                .font(PlayerChrome.timecodeFont.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.85))
-                .shadow(color: .black.opacity(0.45), radius: 6, y: 1)
-        }
-    }
     #endif
 
     // MARK: Menus
@@ -1956,7 +2284,7 @@ struct NuvioPlayerScreen: View {
     /// spare as the system player's.
     @ViewBuilder
     private var volumeControl: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 0) {
             Button {
                 if volumeExpanded {
                     model.toggleMute()
@@ -1965,7 +2293,7 @@ struct NuvioPlayerScreen: View {
                 }
                 scheduleHide()
             } label: {
-                RoundIconLabel(volumeSymbol)
+                RoundIconLabel(volumeSymbol, diameter: unit)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(model.isMuted ? "Unmute" : "Volume")
@@ -1975,7 +2303,8 @@ struct NuvioPlayerScreen: View {
                     model.setVolume(value)
                     revealChrome()
                 }
-                .frame(width: PlayerChrome.volumeBarWidth)
+                .frame(width: unit * 1.8)
+                .padding(.trailing, unit * 0.4)
                 .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
             }
         }
@@ -1989,98 +2318,108 @@ struct NuvioPlayerScreen: View {
     }
     #endif
 
-    @ViewBuilder
     private var audioMenu: some View {
-        if model.audioTracks.count > 1 || model.audioDelay != 0 {
-            Menu {
-                ForEach(model.audioTracks, id: \.trackId) { track in
-                    Button {
-                        model.select(track)
-                        scheduleHide()
-                    } label: {
-                        Label(track.trackName, systemImage: track.isSelected ? "checkmark" : "")
-                    }
-                }
-                // Only the fallback engine carries an alignment dial; the
-                // player engine hands its audio to AVPlayer, which has no such
-                // offset to give. Offering a slider that moves nothing is worse
-                // than not offering one.
-                if model.supportsTrackAlignment {
-                    Divider()
-                    delayControls(
-                        title: "Audio delay",
-                        value: model.audioDelay,
-                        apply: { model.setAudioDelay($0) }
-                    )
-                }
-            } label: {
-                menuLabel("waveform", title: "Audio", value: model.audioTracks.first(where: \.isSelected)?.trackName)
-            }
-            .playerMenuChrome()
-            .accessibilityLabel("Audio track")
-        }
-    }
-
-    @ViewBuilder
-    private var subtitleMenu: some View {
-        if !model.textTracks.isEmpty {
-            Menu {
+        Menu {
+            ForEach(model.audioTracks, id: \.trackId) { track in
                 Button {
-                    model.disableSubtitles()
+                    model.select(track)
                     scheduleHide()
                 } label: {
-                    Label("Off", systemImage: model.textTracks.contains { $0.isSelected } ? "" : "checkmark")
+                    Label(track.trackName, systemImage: track.isSelected ? "checkmark" : "")
                 }
-                ForEach(model.textTracks, id: \.trackId) { track in
-                    Button {
-                        model.select(track)
-                        scheduleHide()
-                    } label: {
-                        Label(track.trackName, systemImage: track.isSelected ? "checkmark" : "")
-                    }
-                }
-                if model.supportsTrackAlignment {
-                    Divider()
-                    delayControls(
-                        title: "Subtitle delay",
-                        value: model.subtitleDelay,
-                        apply: { model.setSubtitleDelay($0) }
-                    )
-                }
-                // Text size works on both: one engine scales its own renderer,
-                // the other is scaling `SubtitleOverlay`.
-                Menu("Text size") {
-                    ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { scale in
-                        Button {
-                            model.setSubtitleScale(scale)
-                            scheduleHide()
-                        } label: {
-                            Label(
-                                scale == 1 ? "Normal" : "\(String(format: "%g", scale))×",
-                                systemImage: model.subtitleScale == scale ? "checkmark" : ""
-                            )
-                        }
-                    }
-                }
-            } label: {
-                menuLabel("captions.bubble", title: "Subtitles", value: model.textTracks.first(where: \.isSelected)?.trackName ?? "Off")
             }
-            .playerMenuChrome()
-            .accessibilityLabel("Subtitles")
+        } label: {
+            RoundIconLabel("waveform", diameter: unit)
         }
+        .playerMenuChrome()
+        .accessibilityLabel("Audio track")
     }
 
-    /// A menu's label: a round glyph on the phone and the Mac, a labelled pill
-    /// that also says what is chosen on the television.
+    private var subtitleMenu: some View {
+        Menu {
+            if model.textTracks.isEmpty { Text("This copy has no subtitles") }
+            Button {
+                model.disableSubtitles()
+                scheduleHide()
+            } label: {
+                Label("Off", systemImage: model.textTracks.contains { $0.isSelected } ? "" : "checkmark")
+            }
+            ForEach(model.textTracks, id: \.trackId) { track in
+                Button {
+                    model.select(track)
+                    scheduleHide()
+                } label: {
+                    Label(track.trackName, systemImage: track.isSelected ? "checkmark" : "")
+                }
+            }
+        } label: {
+            RoundIconLabel("captions.bubble", diameter: unit)
+        }
+        .playerMenuChrome()
+        .accessibilityLabel("Subtitles")
+    }
+
+    /// Everything the More menu shows. Add to this when adding to the menu.
+    private var moreMenuKey: String {
+        "\(unit)|\(model.details)|\(canSeek)|\(model.canSwitchSource)|\(model.rate)|\(model.fit)"
+            + "|\(model.subtitleScale)|\(model.supportsTrackAlignment)|\(model.subtitleDelay)|\(model.audioDelay)"
+    }
+
+    /// Everything that isn't needed while watching, behind one button.
+    private var moreMenu: some View {
+        Menu {
+            if !model.details.isEmpty { Section(model.details) { moreItems } } else { moreItems }
+        } label: {
+            RoundIconLabel("ellipsis", diameter: unit)
+        }
+        .playerMenuChrome()
+        .accessibilityLabel("More")
+    }
+
     @ViewBuilder
-    private func menuLabel(_ symbol: String, title: String, value: String? = nil) -> some View {
-        #if os(tvOS)
-        // No glass of its own: on tvOS the menu draws its own platter, and
-        // glass inside it reads as a capsule within a capsule.
-        PillLabel(symbol, title: title, value: value, carriesGlass: false)
-        #else
-        RoundIconLabel(symbol)
-        #endif
+    private var moreItems: some View {
+            if canSeek {
+                Button("Start from Beginning", systemImage: "backward.end") {
+                    model.seek(toSeconds: 0)
+                    scheduleHide()
+                }
+            }
+            if model.canSwitchSource {
+                Button("Try Another Copy", systemImage: "arrow.triangle.2.circlepath") {
+                    model.switchSource()
+                    scheduleHide()
+                }
+            }
+            Divider()
+            speedMenu
+            fitMenu
+            Menu("Subtitle Size", systemImage: "textformat.size") {
+                ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { scale in
+                    Button {
+                        model.setSubtitleScale(scale)
+                        scheduleHide()
+                    } label: {
+                        Label(
+                            scale == 1 ? "Normal" : "\(String(format: "%g", scale))×",
+                            systemImage: model.subtitleScale == scale ? "checkmark" : ""
+                        )
+                    }
+                }
+            }
+            // Only the fallback engine carries an alignment dial. Offering one
+            // that moves nothing is worse than not offering it.
+            if model.supportsTrackAlignment {
+                delayControls(
+                    title: "Subtitle delay",
+                    value: model.subtitleDelay,
+                    apply: { model.setSubtitleDelay($0) }
+                )
+                delayControls(
+                    title: "Audio delay",
+                    value: model.audioDelay,
+                    apply: { model.setAudioDelay($0) }
+                )
+            }
     }
 
     /// A menu can't hold a slider, so alignment is nudged in steps — the same
@@ -2099,7 +2438,7 @@ struct NuvioPlayerScreen: View {
     }
 
     private var speedMenu: some View {
-        Menu {
+        Menu("Playback Speed", systemImage: "speedometer") {
             ForEach(NuvioPlayerModel.rates, id: \.self) { rate in
                 Button {
                     model.setRate(rate)
@@ -2111,15 +2450,11 @@ struct NuvioPlayerScreen: View {
                     )
                 }
             }
-        } label: {
-            menuLabel("speedometer", title: model.rate == 1 ? "Speed" : "\(String(format: "%g", model.rate))×")
         }
-        .playerMenuChrome()
-        .accessibilityLabel("Playback speed")
     }
 
     private var fitMenu: some View {
-        Menu {
+        Menu("Zoom", systemImage: "aspectratio") {
             ForEach(VideoFit.allCases) { option in
                 Button {
                     model.setFit(option)
@@ -2128,16 +2463,7 @@ struct NuvioPlayerScreen: View {
                     Label(option.rawValue, systemImage: model.fit == option ? "checkmark" : "")
                 }
             }
-        } label: {
-            menuLabel(model.fit.symbol, title: model.fit.rawValue)
-        } primaryAction: {
-            // A click toggles fit and fill as AVPlayer's zoom glyph does;
-            // holding it opens the full list.
-            model.toggleFill()
-            scheduleHide()
         }
-        .playerMenuChrome()
-        .accessibilityLabel("Zoom")
     }
 
     // MARK: Keyboard
@@ -2150,10 +2476,10 @@ struct NuvioPlayerScreen: View {
         ZStack {
             shortcut(.space, modifiers: []) { model.togglePlayPause(); revealChrome() }
             shortcut(KeyEquivalent("k"), modifiers: []) { model.togglePlayPause(); revealChrome() }
-            shortcut(.leftArrow, modifiers: []) { skip(by: -NuvioPlayerModel.skipInterval) }
-            shortcut(.rightArrow, modifiers: []) { skip(by: NuvioPlayerModel.skipInterval) }
-            shortcut(.leftArrow, modifiers: .shift) { skip(by: -60) }
-            shortcut(.rightArrow, modifiers: .shift) { skip(by: 60) }
+            shortcut(.leftArrow, modifiers: []) { arrowSkip(-1, shifted: false) }
+            shortcut(.rightArrow, modifiers: []) { arrowSkip(1, shifted: false) }
+            shortcut(.leftArrow, modifiers: .shift) { arrowSkip(-1, shifted: true) }
+            shortcut(.rightArrow, modifiers: .shift) { arrowSkip(1, shifted: true) }
             shortcut(KeyEquivalent("j"), modifiers: []) { skip(by: -NuvioPlayerModel.skipInterval) }
             shortcut(KeyEquivalent("l"), modifiers: []) { skip(by: NuvioPlayerModel.skipInterval) }
             shortcut(.upArrow, modifiers: []) { model.nudgeVolume(0.05); revealChrome() }
@@ -2183,6 +2509,15 @@ struct NuvioPlayerScreen: View {
         .accessibilityHidden(true)
     }
 
+    /// Ten seconds, or a minute with Shift. On a Mac either arrow shortcut can
+    /// answer the same press whatever is held, so the keyboard itself is asked.
+    private func arrowSkip(_ direction: Double, shifted: Bool) {
+        #if os(macOS)
+        let shifted = NSApp.currentEvent?.modifierFlags.contains(.shift) ?? shifted
+        #endif
+        skip(by: direction * (shifted ? 60 : NuvioPlayerModel.skipInterval))
+    }
+
     private func shortcut(
         _ key: KeyEquivalent,
         modifiers: EventModifiers,
@@ -2202,7 +2537,7 @@ struct NuvioPlayerScreen: View {
     private var scrubGesture: some Gesture {
         DragGesture(minimumDistance: 20)
             .onChanged { value in
-                guard let duration = model.duration, duration > 0, model.isSeekable else { return }
+                guard !showsWatchNext, let duration = model.duration, duration > 0, model.isSeekable else { return }
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
                 // A hold that turns into a drag is a scrub, not a skim.
                 model.endSpeedBoost()
@@ -2224,16 +2559,15 @@ struct NuvioPlayerScreen: View {
     }
 
     /// Press and hold anywhere to run at 2×, as in the TV app; letting go
-    /// drops back to the speed that was set before.
+    /// drops back to the speed that was set before. This only reports the hold:
+    /// starting the boost here, on every pointer move, let a hold whose end
+    /// never arrived switch 2× back on after another speed had been chosen.
     private var boostGesture: some Gesture {
         LongPressGesture(minimumDuration: 0.55)
             .sequenced(before: DragGesture(minimumDistance: 0))
-            .onChanged { value in
-                if case .second(true, _) = value, !model.isScrubbing {
-                    model.beginSpeedBoost()
-                }
+            .updating($isHoldingPicture) { value, holding, _ in
+                if case .second(true, _) = value { holding = true }
             }
-            .onEnded { _ in model.endSpeedBoost() }
     }
     #endif
 
@@ -2254,10 +2588,10 @@ struct NuvioPlayerScreen: View {
         revealChrome()
     }
 
-    private func close() {
+    private func close(leavingFullScreen: Bool = true) {
         #if os(macOS)
         // Closing the player hands the library back in a normal window.
-        if MacFullScreen.isActive { MacFullScreen.toggle() }
+        if leavingFullScreen, MacFullScreen.isActive { MacFullScreen.toggle() }
         #endif
         model.stop()
         if let coverDismiss {
@@ -2323,76 +2657,24 @@ private struct HiddenChromeWakeStyle: ButtonStyle {
 /// the television want the same design at very different sizes.
 private enum PlayerChrome {
     #if os(tvOS)
-    static let edgeInset: CGFloat = 80
     static let topInset: CGFloat = 50
     static let bottomInset: CGFloat = 60
-    static let glyphSpacing: CGFloat = 22
-    static let transportSpacing: CGFloat = 54
-    static let bottomStackSpacing: CGFloat = 34
-    static let glyphSize: CGFloat = 26
-    static let glyphPadding: CGFloat = 16
-    static let playGlyphSize: CGFloat = 46
-    static let playFrame: CGFloat = 74
-    static let barHeight: CGFloat = 8
-    static let scrubbingBarHeight: CGFloat = 12
-    static let knobSize: CGFloat = 20
-    static let volumeBarWidth: CGFloat = 160
-    static let badgePadding: CGFloat = 34
     static let noticeLiftedInset: CGFloat = 260
-    static let titleFont: Font = .title2.weight(.bold)
-    static let subtitleFont: Font = .headline.weight(.regular)
-    static let timecodeFont: Font = .callout.monospacedDigit()
     static let captionFont: Font = .callout
     #elseif os(macOS)
     // Between the phone's and the television's: a Mac is viewed from about a
-    // metre, with a pointer rather than a thumb or a remote.
-    static let edgeInset: CGFloat = 34
-    static let topInset: CGFloat = 24
+    // metre, with a pointer rather than a thumb or a remote. The top row has
+    // to start below the window's toolbar strip: see `WindowStrip`.
+    static let topInset: CGFloat = WindowStrip.clearance
     static let bottomInset: CGFloat = 30
-    static let glyphSpacing: CGFloat = 18
-    static let transportSpacing: CGFloat = 50
-    static let bottomStackSpacing: CGFloat = 24
-    static let glyphSize: CGFloat = 19
-    static let glyphPadding: CGFloat = 12
-    static let playGlyphSize: CGFloat = 46
-    static let playFrame: CGFloat = 72
-    static let barHeight: CGFloat = 8
-    static let scrubbingBarHeight: CGFloat = 14
-    static let knobSize: CGFloat = 18
-    static let volumeBarWidth: CGFloat = 120
-    static let badgePadding: CGFloat = 30
     static let noticeLiftedInset: CGFloat = 180
-    static let titleFont: Font = .headline
-    static let subtitleFont: Font = .subheadline
-    static let timecodeFont: Font = .callout.monospacedDigit()
     static let captionFont: Font = .callout
     #else
-    static let edgeInset: CGFloat = 20
     static let topInset: CGFloat = 14
     static let bottomInset: CGFloat = 22
-    static let glyphSpacing: CGFloat = 14
-    static let transportSpacing: CGFloat = 44
-    static let bottomStackSpacing: CGFloat = 20
-    static let glyphSize: CGFloat = 15
-    static let glyphPadding: CGFloat = 9
-    static let playGlyphSize: CGFloat = 40
-    static let playFrame: CGFloat = 62
-    static let barHeight: CGFloat = 7
-    static let scrubbingBarHeight: CGFloat = 12
-    static let knobSize: CGFloat = 16
-    static let volumeBarWidth: CGFloat = 110
-    static let badgePadding: CGFloat = 26
     static let noticeLiftedInset: CGFloat = 150
-    static let titleFont: Font = .subheadline.weight(.semibold)
-    static let subtitleFont: Font = .caption
-    static let timecodeFont: Font = .caption.monospacedDigit()
     static let captionFont: Font = .footnote
     #endif
-
-    /// How close two pieces of glass have to be before they flow together.
-    /// Roughly the gap between the transport glyphs, so the cluster reads as
-    /// one object and separates as it animates apart.
-    static let glassMergeDistance: CGFloat = glyphPadding * 2
 
     /// Glass for something floating over the picture.
     ///
@@ -2401,6 +2683,10 @@ private enum PlayerChrome {
     /// legibility, which is what the scrim under the chrome is for. Regular
     /// glass over a film reads as a frosted slab sitting on top of it.
     static let overMedia: Glass = .clear
+
+    /// Glass for the controls: the full Liquid Glass material, which refracts
+    /// the picture, adapts to its brightness and answers a press.
+    static let control: Glass = .regular.interactive()
 
     /// Glass for something carrying text to read — the failure card, the
     /// opening panel. These are app surfaces that happen to be over video, and
@@ -2416,12 +2702,11 @@ private struct TimeBar: View {
     let position: Double
     let duration: Double
     let isScrubbing: Bool
+    let unit: CGFloat
     let onScrub: (Double) -> Void
     let onCommit: (Double) -> Void
 
-    private var height: CGFloat {
-        isScrubbing ? PlayerChrome.scrubbingBarHeight : PlayerChrome.barHeight
-    }
+    private var height: CGFloat { unit * (isScrubbing ? 0.26 : 0.14) }
 
     var body: some View {
         GeometryReader { geo in
@@ -2429,26 +2714,13 @@ private struct TimeBar: View {
             let fraction = duration > 0 ? min(max(position / duration, 0), 1) : 0
 
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.22))
+                Capsule().fill(.white.opacity(0.25))
                 Capsule()
                     .fill(.white)
                     .frame(width: max(height, width * fraction))
             }
             .frame(height: height)
             .frame(maxHeight: .infinity)
-            .clipShape(.capsule)
-            .overlay(alignment: .leading) {
-                if isScrubbing {
-                    // The knob is glass rather than a white dot: under a thumb
-                    // it picks up the frame behind it, so the viewer can still
-                    // see what they are scrubbing past.
-                    Circle()
-                        .fill(.white)
-                        .frame(width: PlayerChrome.knobSize, height: PlayerChrome.knobSize)
-                        .glassEffect(.clear.interactive(), in: .circle)
-                        .offset(x: width * fraction - PlayerChrome.knobSize / 2)
-                }
-            }
             #if os(iOS) || os(macOS)
             .contentShape(Rectangle())
             .gesture(
@@ -2462,7 +2734,7 @@ private struct TimeBar: View {
             )
             #endif
         }
-        .frame(height: PlayerChrome.scrubbingBarHeight + 16)
+        .frame(height: unit * 0.6)
         .animation(.easeOut(duration: 0.18), value: isScrubbing)
     }
 
@@ -2504,165 +2776,136 @@ private struct LevelBar: View {
 }
 #endif
 
-/// The circular glyph button the chrome is built from.
-///
-/// Every one of these is a piece of Liquid Glass. Inside a
-/// `GlassEffectContainer` the neighbouring ones flow together into a single
-/// pill and part again as they move, which is the whole point of the material
-/// and the reason the chrome is grouped rather than laid out as loose buttons.
+/// The round glyph button the chrome is built from.
 private struct RoundIcon: View {
-    enum Size { case utility, transport }
-
     let systemName: String
     let label: String
-    let size: Size
+    let diameter: CGFloat
     let action: () -> Void
 
-    init(_ systemName: String, label: String, size: Size = .utility, action: @escaping () -> Void) {
+    init(_ systemName: String, label: String, diameter: CGFloat, action: @escaping () -> Void) {
         self.systemName = systemName
         self.label = label
-        self.size = size
+        self.diameter = diameter
         self.action = action
     }
 
     var body: some View {
-        switch size {
-        case .utility:
-            Button(action: action) {
-                RoundIconLabel(systemName, size: size, carriesGlass: false)
-            }
-            // `.glass` rather than `.plain`: it carries the press flex, and on
-            // tvOS it is also the focus treatment, so a focused control lifts
-            // and brightens the way every other 26 control does instead of
-            // relying on a highlight this file would have to draw itself.
-            .buttonStyle(.glass)
-            // Without this the style takes its own default shape — a rounded
-            // rectangle — and a row of round glyphs comes out as a row of grey
-            // squares.
-            .buttonBorderShape(.circle)
-            .accessibilityLabel(label)
-
-        case .transport:
-            // No style at all, as the glyph's own comment says: these sit
-            // inside the transport's container, where the play button is the
-            // shape the group flows out of. A style here gives each glyph its
-            // own chip and the group reads as five separate buttons.
-            Button(action: action) {
-                RoundIconLabel(systemName, size: size, carriesGlass: false)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
+        Button(action: action) {
+            RoundIconLabel(systemName, diameter: diameter)
         }
+        .playerButtonStyle()
+        .accessibilityLabel(label)
     }
 }
 
 private extension View {
-    /// Strips a `Menu` back to the glyph it hangs off.
-    ///
-    /// A `Menu` is a control in its own right: left alone it draws a bordered
-    /// well and a disclosure chevron beside the label, which is what turned a
-    /// row of round glass glyphs into a row of grey pills with arrows in them.
-    /// The label already carries its own glass, so the menu brings nothing.
+    /// The label draws the whole control, so the system adds nothing: no
+    /// platter on the television, no bezel on the Mac.
+    @ViewBuilder
+    func playerButtonStyle() -> some View {
+        #if os(tvOS)
+        buttonStyle(HiddenChromeWakeStyle())
+        #else
+        buttonStyle(.plain)
+        #endif
+    }
+
+    /// Strips a `Menu` back to the glyph it hangs off, which would otherwise
+    /// get a bordered well and a disclosure chevron.
     func playerMenuChrome() -> some View {
         menuStyle(.button)
-            .buttonStyle(.plain)
+            .playerButtonStyle()
             .menuIndicator(.hidden)
     }
 }
 
-/// The glyph inside a `RoundIcon`, and the label a `Menu` hangs off.
-///
-/// A `Menu`'s label is not a `Button`, so it cannot take a button style; it
-/// wears its glass directly here instead, which keeps the two visually
-/// identical in the same row.
-private struct RoundIconLabel: View {
-    let systemName: String
-    let size: RoundIcon.Size
-    /// True when this is a `Menu`'s own label and has to bring its own glass.
-    /// A `RoundIcon` leaves it off and lets `.buttonStyle(.glass)` do it, so
-    /// the material is never applied twice to one control.
-    let carriesGlass: Bool
-
-    init(_ systemName: String, size: RoundIcon.Size = .utility, carriesGlass: Bool = true) {
-        self.systemName = systemName
-        self.size = size
-        self.carriesGlass = carriesGlass
-    }
+/// Neighbouring controls on one piece of glass, as in a system toolbar.
+private struct GlassGroup<Content: View>: View {
+    @ViewBuilder let content: Content
 
     var body: some View {
-        switch size {
-        case .utility:
-            Image(systemName: systemName)
-                .font(.system(size: PlayerChrome.glyphSize, weight: .semibold))
-                .frame(width: PlayerChrome.glyphSize + 4, height: PlayerChrome.glyphSize + 4)
-                .padding(PlayerChrome.glyphPadding)
-                .foregroundStyle(.white)
-                // `.identity` is the no-op glass, which is how a control opts
-                // out without this view having to branch its whole body.
-                .glassEffect(
-                    carriesGlass ? PlayerChrome.overMedia.interactive() : .identity,
-                    in: .circle
-                )
-        case .transport:
-            // The transport glyphs carry no glass of their own: they sit inside
-            // the transport's container, where the play button is the shape the
-            // group flows out of. Glass on each would read as three separate
-            // chips rather than one control.
-            Image(systemName: systemName)
-                .font(.system(size: PlayerChrome.playGlyphSize * 0.62, weight: .medium))
-                .frame(width: PlayerChrome.playFrame * 0.8, height: PlayerChrome.playFrame * 0.8)
-                .contentShape(Rectangle())
-                .foregroundStyle(.white)
-        }
+        HStack(spacing: 0) { content }
+            .glassEffect(PlayerChrome.control, in: .capsule)
     }
 }
 
-#if os(tvOS)
-/// A glass capsule with a glyph, a name and — when there is one — the current
-/// choice, dimmed after a dot. The Apple TV player hides its choices behind
-/// tabs; here they are on the button.
-private struct PillLabel: View {
-    let systemName: String
-    let title: String
-    var value: String?
-    var carriesGlass = true
-    /// tvOS lifts a focused control onto a white platter; white text on it
-    /// vanishes, so the label turns dark while it has focus.
+/// The words on the skip button: glass, turning white with dark text when the
+/// remote is on it.
+private struct SkipSegmentLabel: View {
+    let text: String
+    let unit: CGFloat
     @Environment(\.isFocused) private var isFocused
 
-    init(_ systemName: String, title: String, value: String? = nil, carriesGlass: Bool = true) {
-        self.systemName = systemName
-        self.title = title
-        self.value = value
-        self.carriesGlass = carriesGlass
+    private var isLit: Bool {
+        #if os(tvOS)
+        isFocused
+        #else
+        false
+        #endif
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemName)
-                .font(.system(size: 24, weight: .semibold))
-            Text(title)
-                .fontWeight(.semibold)
-            if let value, !value.isEmpty {
-                Text("·").foregroundStyle(ink.opacity(0.5))
-                Text(value.count > 18 ? String(value.prefix(17)) + "…" : value)
-                    .foregroundStyle(ink.opacity(0.7))
-            }
-        }
-        .font(.callout)
-        .lineLimit(1)
-        // The menu would otherwise squeeze the label to "… · …".
-        .fixedSize()
-        .foregroundStyle(ink)
-        .padding(.horizontal, 26)
-        .padding(.vertical, 16)
-        .glassEffect(carriesGlass ? Glass.clear.interactive() : .identity, in: .capsule)
+        Text(text)
+            .font(.system(size: unit * 0.4, weight: .semibold))
+            .foregroundStyle(isLit ? .black : .white)
+            .padding(.horizontal, unit * 0.5)
+            .frame(height: unit)
+            .background(isLit ? Color.white : .clear, in: .capsule)
+            .glassEffect(PlayerChrome.control, in: .capsule)
+            .contentShape(.capsule)
+            .scaleEffect(isLit ? 1.06 : 1)
+            .animation(.easeOut(duration: 0.15), value: isLit)
+    }
+}
+
+/// A glyph with room around it to tap. Whatever holds it brings the glass.
+private struct RoundIconLabel: View {
+    let systemName: String
+    let diameter: CGFloat
+    /// On the television the focused control turns white, so its glyph has to
+    /// turn dark to stay readable.
+    @Environment(\.isFocused) private var isFocused
+
+    init(_ systemName: String, diameter: CGFloat) {
+        self.systemName = systemName
+        self.diameter = diameter
     }
 
-    private var ink: Color { isFocused ? .black : .white }
-}
-#endif
+    private var isLit: Bool {
+        #if os(tvOS)
+        isFocused
+        #else
+        false
+        #endif
+    }
 
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: diameter * 0.4, weight: .semibold))
+            .foregroundStyle(isLit ? .black : .white)
+            // The glyph swaps in place rather than the button redrawing.
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: diameter, height: diameter)
+            .background(isLit ? Color.white : .clear, in: .circle)
+            .contentShape(.circle)
+            .scaleEffect(isLit ? 1.12 : 1)
+            .animation(.easeOut(duration: 0.15), value: isLit)
+    }
+}
+
+/// A menu that is only rebuilt when `key`, a description of what it shows,
+/// changes. The player redraws on every tick of the clock, and on a Mac each
+/// redraw reset an open menu: nothing stayed highlighted and no submenu, the
+/// speeds among them, could open while a film was playing.
+private struct SteadyMenu<Content: View>: View, Equatable {
+    nonisolated let key: String
+    @ViewBuilder let content: () -> Content
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.key == b.key }
+
+    var body: some View { content() }
+}
 
 #if os(macOS)
 import AppKit

@@ -69,6 +69,18 @@ struct BrowseScreen: View {
     /// enough to hide the row above, short of where any row's title starts.
     static let pinnedRowGap: CGFloat = 14
 
+    private static func isMovingToTabBar(_ note: Notification) -> Bool {
+        let context = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+        var view = context?.nextFocusedView
+        while let current = view {
+            // Matched by name: the bar is a private class on recent systems.
+            if current is UITabBar || String(describing: Swift.type(of: current)).contains("TabBar") { return true }
+            if current is UIScrollView { return false }
+            view = current.superview
+        }
+        return false
+    }
+
     /// What the pinned stage shows before any card has focus: the featured
     /// titles, narrowed to this tab's type, or else the first row's titles.
     private var pinnedFallback: [HeroItem] {
@@ -94,7 +106,19 @@ struct BrowseScreen: View {
             })
             return narrowed
         }
-        .filter { !$0.isEmptyAfterLoading }
+        .filter { !$0.isEmptyAfterLoading && !(showsHero && $0.isInCollection) }
+    }
+
+    /// Home's rows picked for the viewer, recommendations first. The addon's
+    /// own order holds within each kind.
+    private var personalRows: [CatalogRow] {
+        rows.filter { $0.personal == .recommendations }
+            + rows.filter { $0.personal == .becauseYouWatched }
+    }
+
+    /// The addon's name, only where two rows would otherwise read the same.
+    private func subtitle(for row: CatalogRow) -> String? {
+        rows.contains { $0.id != row.id && $0.title == row.title } ? row.addonName : nil
     }
 
     /// The genres actually present in this tab's titles, most common first, so
@@ -148,6 +172,9 @@ struct BrowseScreen: View {
                 selected = nil
             }
         }
+        #if os(macOS)
+        .withoutTopBarBlur()
+        #endif
     }
 
     // MARK: Chrome
@@ -164,6 +191,10 @@ struct BrowseScreen: View {
                     Text(title)
                         .font(.title2.weight(.bold))
                         .foregroundStyle(.white)
+                        #if os(macOS)
+                        // Gone before the rows reach it, with no bar behind it.
+                        .opacity(1 - min(1, scrollProgress * 6))
+                        #endif
                 )
             } trailing: {
                 EmptyView()
@@ -222,6 +253,19 @@ struct BrowseScreen: View {
             .onChange(of: heroFocus.tick) { _, _ in
                 if usesPinnedHero, showsHero, !inRows { inRows = true }
             }
+            // Back jumps from the rows straight to the tab bar, past the stage
+            // that would have handed focus to the carousel, so unfold it here.
+            .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { note in
+                guard inRows, selected == nil, openFolder == nil, Self.isMovingToTabBar(note) else { return }
+                inRows = false
+                heroReturn += 1
+                // Again once the carousel has been laid out: the first scroll
+                // lands short of the top, which leaves the tab bar off screen.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    if !inRows { heroReturn += 1 }
+                }
+            }
         }
         .focusScope(focusSpace)
         .ignoresSafeArea(edges: [.top, .bottom])
@@ -258,6 +302,14 @@ struct BrowseScreen: View {
                     guard folded, let row = heroFocus.row else { return }
                     Task { @MainActor in
                         proxy.scrollTo(row, anchor: .top)
+                        // And once more when it has finished folding: quick
+                        // presses move focus mid-way, and the row was left
+                        // with its title under the hero.
+                        try? await Task.sleep(for: .milliseconds(450))
+                        guard inRows, let row = heroFocus.row else { return }
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(row, anchor: .top)
+                        }
                     }
                 }
                 .onChange(of: heroReturn) { _, _ in
@@ -330,8 +382,16 @@ struct BrowseScreen: View {
                     }
                 }
 
-                // The user's own shelves sit above the addons' catalogs, the
-                // way pinned collections do upstream.
+                // Then what an addon picked for this viewer: recommendations,
+                // and the rows built from what they watched.
+                if showsHero {
+                    ForEach(personalRows) { row in
+                        catalogShelf(row, isFeatured: row.personal == .recommendations)
+                    }
+                }
+
+                // The user's own shelves sit above the rest of the addons'
+                // catalogs, the way pinned collections do upstream.
                 if showsHero {
                     ForEach(model.collections) { collection in
                         CollectionShelf(collection: collection) { folder in
@@ -346,7 +406,7 @@ struct BrowseScreen: View {
                     }
                 }
 
-                ForEach(rows) { row in
+                ForEach(showsHero ? rows.filter { $0.personal == nil } : rows) { row in
                     catalogShelf(row)
                 }
             }
@@ -366,39 +426,48 @@ struct BrowseScreen: View {
             guard dismissed else { return }
             model.refreshContinueWatching(session: session, profile: profiles.current)
         }
+        // And after playing something reached another way, such as Search.
+        .onReceive(NotificationCenter.default.publisher(for: PlayerExit.saved)) { _ in
+            guard showsHero else { return }
+            model.refreshContinueWatching(session: session, profile: profiles.current)
+        }
     }
 
     @ViewBuilder
-    private func catalogShelf(_ row: CatalogRow) -> some View {
+    private func catalogShelf(_ row: CatalogRow, isFeatured: Bool = false) -> some View {
+        let ranked = Self.isRanked(row.title)
+        let landscape = ranked && isLandscapeRanked(row)
+        // Ranked cards carry type on the artwork, so they get the larger size.
+        let posterWidth = isFeatured || ranked ? Phone.featuredPosterWidth : Phone.posterWidth
         switch row.content {
         case .loading:
             VStack(alignment: .leading, spacing: 10) {
-                ShelfHeader(title: row.title, subtitle: row.addonName)
+                ShelfHeader(title: row.title, subtitle: subtitle(for: row))
                 HStack(spacing: Phone.posterSpacing) {
-                    ForEach(0..<5, id: \.self) { _ in PosterPlaceholder() }
+                    ForEach(0..<5, id: \.self) { _ in PosterPlaceholder(width: posterWidth, isLandscape: landscape) }
                 }
                 .padding(.horizontal, Phone.pagePadding)
             }
         case .failed:
             VStack(alignment: .leading, spacing: 6) {
-                ShelfHeader(title: row.title, subtitle: row.addonName)
+                ShelfHeader(title: row.title, subtitle: subtitle(for: row))
                 Text("This catalog didn't respond.")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.45))
                     .padding(.horizontal, Phone.pagePadding)
             }
         case .loaded(let items):
-            let ranked = Self.isRanked(row.title)
             Shelf(
                 title: row.title,
-                subtitle: row.addonName,
-                isRanked: ranked,
+                subtitle: subtitle(for: row),
                 items: ranked ? Array(items.prefix(10)) : items
             ) { item, index in
                 PosterCard(
                     item: item,
                     addonBaseURL: row.addonBaseURL,
-                    rank: ranked ? index + 1 : nil
+                    rank: ranked ? index + 1 : nil,
+                    isLandscape: landscape,
+                    width: posterWidth
                 ) {
                     selected = MetaSelection(
                         item: item,
@@ -418,7 +487,14 @@ struct BrowseScreen: View {
         }
     }
 
-    /// Which rows get the oversized numerals. A ranked row is one whose name
+    /// Every second ranked row shows landscape artwork, so a page of them
+    /// alternates between posters and backdrops.
+    private func isLandscapeRanked(_ row: CatalogRow) -> Bool {
+        let ranked = rows.filter { Self.isRanked($0.title) }
+        return (ranked.firstIndex { $0.id == row.id } ?? 0) % 2 == 1
+    }
+
+    /// Which rows get the glass numerals. A ranked row is one whose name
     /// already claims an order — anything else numbered would be a lie.
     private static func isRanked(_ title: String) -> Bool {
         let lowered = title.lowercased()
@@ -625,6 +701,8 @@ private struct BillboardPage: View {
         VStack(spacing: 10) {
             Spacer(minLength: 0)
 
+            HeroTag(hero: hero, size: (11 * min(Phone.scale, 1.3)).rounded())
+
             titleTreatment
 
             if !tagline.isEmpty, !isTrailerVisible {
@@ -823,54 +901,25 @@ private struct BillboardPage: View {
             .shadow(color: .black.opacity(0.6), radius: 8, y: 3)
     }
 
-    /// My List · Details · Share — the streaming apps' trio, minus Play, which
-    /// this build can't honour yet.
+    /// Details, My List and Share, in the same gliding row as a title's page.
     private var controls: some View {
-        HStack(spacing: 22) {
-            BillboardAction(
-                title: "My List",
-                systemImage: isSaved ? "checkmark" : "plus"
+        #if os(tvOS)
+        EmptyView()
+        #else
+        GlidingActions(actions: [
+            GlidingAction(id: "details", title: "Details", icon: "info.circle.fill", isProminent: true, perform: onTap),
+            GlidingAction(
+                id: "list", title: isSaved ? "In My List" : "My List", icon: isSaved ? "checkmark" : "plus"
             ) {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                     library.toggle(hero.item, addonBaseURL: hero.addonBaseURL)
                 }
-            }
-
-            Button(action: onTap) {
-                Label("Details", systemImage: "info.circle.fill")
-                    .font(.subheadline.weight(.bold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .foregroundStyle(.black)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(.white)
-
-            PlatformShareButton(text: shareText, width: 62)
-        }
-    }
-}
-
-/// A stacked icon-over-label control, the way the streaming apps flank their
-/// primary button.
-private struct BillboardAction: View {
-    let title: String
-    let systemImage: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(height: 22)
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            .foregroundStyle(.white.opacity(0.9))
-            .frame(width: 62)
-        }
-        .buttonStyle(.pressable)
+            },
+            GlidingAction(id: "share", title: "Share", icon: "square.and.arrow.up") {
+                SharePresenter.share(shareText)
+            },
+        ])
+        #endif
     }
 }
 

@@ -17,6 +17,8 @@ final class SearchViewModel: ObservableObject {
     private static let maxRecents = 8
 
     @Published private(set) var results: [SearchResult] = []
+    /// People the query names, shown above the titles.
+    @Published private(set) var people: [CastMember] = []
     @Published private(set) var isSearching = false
     @Published private(set) var hasSearched = false
     @Published private(set) var recents: [String] = []
@@ -45,6 +47,7 @@ final class SearchViewModel: ObservableObject {
         let trimmed = query.trimmed
         guard trimmed.count >= 2 else {
             results = []
+            people = []
             hasSearched = false
             isSearching = false
             return
@@ -79,6 +82,7 @@ final class SearchViewModel: ObservableObject {
         // TMDB is asked at the same time as the addons. It knows people as
         // well as titles, so its answers lead.
         async let tmdbItems = TmdbSearch.shared.items(for: query, key: tmdbKey)
+        async let namedPeople = TmdbSearch.shared.people(for: query, wholeWords: false, key: tmdbKey)
         let addonResults = await fetch(query, sources: sources)
         let fromTmdb = await tmdbItems.map { SearchResult(item: $0, addonBaseURL: Self.metaBaseURL) }
         guard !Task.isCancelled else { return }
@@ -103,7 +107,14 @@ final class SearchViewModel: ObservableObject {
             merged = Self.ranked(merged, for: query)
         }
 
+        var named = await namedPeople
+        if !named.isEmpty, merged.contains(where: { Self.relevance($0.item.name, to: query) == 0 }) {
+            named = await TmdbSearch.shared.people(for: query, wholeWords: true, key: tmdbKey)
+        }
+        guard !Task.isCancelled else { return }
+
         results = merged
+        people = named
         hasSearched = true
         isSearching = false
         remember(query)
@@ -169,6 +180,7 @@ final class SearchViewModel: ObservableObject {
     func clear() {
         task?.cancel()
         results = []
+        people = []
         hasSearched = false
         isSearching = false
     }
@@ -198,7 +210,13 @@ struct SearchScreen: View {
     @EnvironmentObject private var tmdb: TmdbSettings
     @State private var query = ""
     @State private var selected: MetaSelection?
+    @State private var person: CastMember?
     @Environment(\.palette) private var palette
+    #if os(tvOS) || os(macOS)
+    @EnvironmentObject private var profiles: ProfileStore
+    @StateObject private var live = LiveTVStore()
+    @State private var playing: PlaybackRequest?
+    #endif
 
     /// Adaptive rather than a fixed count, so a wider window fills with more
     /// columns of the shelves' own poster size instead of stretched ones.
@@ -210,8 +228,21 @@ struct SearchScreen: View {
         NavigationStack {
             ZStack {
                 palette.background.ignoresSafeArea()
+                #if os(tvOS) || os(macOS)
+                VStack(spacing: 0) {
+                    channelResults(live.search(query.trimmed))
+                    content(for: query.trimmed)
+                }
+                #else
                 content(for: query.trimmed)
+                #endif
             }
+            #if os(tvOS) || os(macOS)
+            .task(id: profiles.current.effectiveAddonProfileID) {
+                live.loadIfNeeded()
+                await live.loadPlaylists(profileID: profiles.current.effectiveAddonProfileID)
+            }
+            #endif
             #if !os(tvOS)
             // On tvOS the tab bar already says where you are; the title only
             // floated, faded, over the keyboard.
@@ -254,8 +285,45 @@ struct SearchScreen: View {
             .navigationDestination(item: $selected) { selection in
                 TitleDetail(selection: selection)
             }
+            .navigationDestination(item: $person) { PersonScreen(member: $0) }
+        }
+        #if os(tvOS) || os(macOS)
+        .platformPlayerCover(item: $playing) { request in
+            NuvioPlayerScreen(request: request)
+        }
+        #endif
+    }
+
+    #if os(tvOS) || os(macOS)
+    /// Matching live channels, in one row above the films and series.
+    @ViewBuilder
+    private func channelResults(_ channels: [LiveChannel]) -> some View {
+        if !channels.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Live channels")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 10) {
+                        ForEach(channels) { channel in
+                            Button {
+                                live.noteWatched(channel)
+                                playing = channel.request
+                            } label: {
+                                Label(channel.name, systemImage: "dot.radiowaves.left.and.right")
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.glass)
+                        }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, Phone.pagePadding)
+            .padding(.vertical, 12)
         }
     }
+    #endif
 
     private static func subtitle(for hit: TmdbHit) -> String {
         switch hit.kind {
@@ -269,9 +337,9 @@ struct SearchScreen: View {
     private func content(for trimmed: String) -> some View {
         if trimmed.count < 2 {
             idle
-        } else if search.isSearching && search.results.isEmpty {
+        } else if search.isSearching && search.results.isEmpty && search.people.isEmpty {
             grid(placeholders: 9)
-        } else if search.results.isEmpty && search.hasSearched {
+        } else if search.results.isEmpty && search.people.isEmpty && search.hasSearched {
             EmptyState(
                 message: "No addon had anything for “\(trimmed)”.",
                 systemImage: "magnifyingglass"
@@ -282,8 +350,42 @@ struct SearchScreen: View {
         }
     }
 
+    @ViewBuilder
+    private var peopleRow: some View {
+        if !search.people.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("People")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, Phone.pagePadding)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(search.people) { member in
+                            Button { person = member } label: {
+                                CastCell(member: member).frame(width: CastCell.width)
+                            }
+                            #if os(tvOS)
+                            .buttonStyle(BarePlatterStyle())
+                            #else
+                            .buttonStyle(.pressable)
+                            #endif
+                            .accessibilityLabel(member.name)
+                            .accessibilityHint("Shows their films and series")
+                        }
+                    }
+                    .padding(.horizontal, Phone.pagePadding)
+                }
+                // A face grows past the row's edge when it is pointed at.
+                .scrollClipDisabled()
+            }
+            .padding(.top, 8)
+            .padding(.bottom, Phone.posterSpacing * 1.5)
+        }
+    }
+
     private var results: some View {
         ScrollView {
+            peopleRow
             LazyVGrid(columns: columns, spacing: Phone.posterSpacing * 1.5) {
                 ForEach(search.results) { result in
                     PosterCard(

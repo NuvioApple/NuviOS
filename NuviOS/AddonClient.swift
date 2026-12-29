@@ -275,6 +275,14 @@ struct MetaDetail: Decodable, Equatable {
 /// `videos`. Series need this: a stream request for an episode is keyed by
 /// `tt123:1:4`, not by the series id.
 struct MetaVideo: Decodable, Identifiable, Equatable {
+    /// Listed ahead of its release date, so there is nothing to play yet.
+    var isUpcoming: Bool {
+        guard let released else { return false }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withFullDate]
+        return parser.date(from: String(released.prefix(10))).map { $0 > Date() } ?? false
+    }
+
     let id: String
     let title: String?
     let season: Int?
@@ -512,11 +520,10 @@ struct Stream: Decodable, Identifiable, Equatable {
         ) != nil
     }
 
-    /// Whether this source is served by Torbox — the one service NuviOS will
-    /// open or download on the viewer's confirmation when it isn't known to be
-    /// cached. Other debrid services stay cached-only.
+    /// Whether this source is served by Torbox, which NuviOS doesn't use:
+    /// these rows are left out of the list.
     var isTorbox: Bool {
-        if clientResolve?.debridService == .torbox { return true }
+        if clientResolve?.service?.lowercased() == "torbox" { return true }
         if (url ?? "").lowercased().contains("torbox") { return true }
         let text = [name, title, description].compactMap { $0 }.joined(separator: " ")
         return text.range(
@@ -527,8 +534,7 @@ struct Stream: Decodable, Identifiable, Equatable {
 
     /// Whether the app may dial this link without risking a debrid download:
     /// cached on its host, or not routed through a debrid host at all. A
-    /// client-resolved row is safe too — the resolver asks Torbox with
-    /// `add_only_if_cached` and Real-Debrid's leftover is deleted.
+    /// client-resolved row is safe too — Real-Debrid's leftover is deleted.
     var isSafeToStart: Bool {
         if needsResolve { return true }
         switch cacheState {

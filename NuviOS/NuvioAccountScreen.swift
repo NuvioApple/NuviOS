@@ -629,7 +629,7 @@ private struct TVSectionContent: View {
             ToggleRow(store: store, feature: F.player, key: "osd_clock_enabled", default: true,
                       title: "OSD Clock", detail: "Show current time and end time while controls are visible.")
             ToggleRow(store: store, feature: F.player, key: "skip_intro_enabled", default: true,
-                      title: "Skip Intro", detail: "Use introdb.app to detect intros and recaps.")
+                      title: "Skip Intro", detail: "Show a button to skip intros and recaps, using introdb.app.")
             ToggleRow(store: store, feature: F.player, key: "parental_guide_enabled", default: true,
                       title: "Content Warnings", detail: "Show parental guidance overlay when playback starts.")
         }

@@ -49,7 +49,8 @@ struct FolderCover: View {
                 tint
             }
 
-            if let emoji = folder.coverEmoji {
+            // The emoji stands in for a cover; over one it hides the artwork.
+            if let emoji = folder.coverEmoji, folder.coverImageURL == nil {
                 Text(emoji)
                     .font(.system(size: size.height * 0.42))
                     .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
@@ -753,6 +754,9 @@ struct FolderScreen: View {
         case .loaded(let all):
             let items = all.filter { typeFilter.matches($0.type) }
             let cardWidth = (Phone.posterWidth * 0.88).rounded()
+            if !items.isEmpty, items.allSatisfy({ $0.type.lowercased() == "sport" }) {
+                matchGrid(items, tab: tab, minimum: cardWidth * 1.7)
+            } else {
             #if os(macOS)
             // Fixed columns rather than adaptive ones, so each slot is exactly
             // the card's width and the grid can tell a card near the end of a
@@ -803,7 +807,44 @@ struct FolderScreen: View {
             }
             .padding(.horizontal, Phone.pagePadding)
             #endif
+            }
         }
+    }
+
+    /// Match artwork is wide, with the teams at its two ends, so it gets wide
+    /// cards: a poster crop would cut both of them off.
+    private func matchGrid(_ items: [MetaItem], tab: FolderTab, minimum: CGFloat) -> some View {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: minimum), spacing: Phone.posterSpacing)],
+            spacing: 18
+        ) {
+            ForEach(items) { item in
+                Button {
+                    selected = MetaSelection(
+                        item: item,
+                        addonBaseURL: model.baseURL(for: item, tab: tab),
+                        related: items
+                    )
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Color.white.opacity(0.08)
+                            .aspectRatio(16 / 9, contentMode: .fit)
+                            .overlay {
+                                if let url = item.poster.flatMap(URL.init(string:)) {
+                                    RemoteImage(url: url) { AnyView(Color.clear) }
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: Phone.posterRadius, style: .continuous))
+                        Text(item.name)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                    }
+                }
+                .buttonStyle(.pressable)
+            }
+        }
+        .padding(.horizontal, Phone.pagePadding)
     }
 
     private func note(_ text: String) -> some View {

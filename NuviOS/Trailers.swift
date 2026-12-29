@@ -208,12 +208,22 @@ struct TrailerClip: View {
 
     @EnvironmentObject private var tmdb: TmdbSettings
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    @ObservedObject private var presenter = PlayerPresenter.shared
+    /// The Mac draws the player over this screen without closing it; a second
+    /// video underneath only takes bandwidth from the one being watched.
+    private var isCovered: Bool { presenter.isCovering }
+    #else
+    private let isCovered = false
+    #endif
 
     @State private var youTubeKey: String?
     @State private var isVisible = false
+    /// The embed going away, once it has faded.
+    @State private var teardown: Task<Void, Never>?
 
     private var taskID: String {
-        "\(isActive)|\(scenePhase == .active)|\(tmdb.canFetchTrailers)|\(item.id)"
+        "\(isActive && !isCovered)|\(scenePhase == .active)|\(tmdb.canFetchTrailers)|\(item.id)"
     }
 
     var body: some View {
@@ -236,11 +246,15 @@ struct TrailerClip: View {
             }
         }
         .task(id: taskID) { await run() }
-        .onDisappear { stop() }
+        .onDisappear {
+            stop()
+            teardown?.cancel()
+            youTubeKey = nil
+        }
     }
 
     private func run() async {
-        guard isActive, scenePhase == .active, tmdb.canFetchTrailers else {
+        guard isActive, !isCovered, scenePhase == .active, tmdb.canFetchTrailers else {
             stop()
             return
         }
@@ -256,6 +270,8 @@ struct TrailerClip: View {
 
         let key = await resolved
         try? await beat
+        // A clip still fading out never reports ready again, so let it finish.
+        await teardown?.value
         guard !Task.isCancelled, let key else { return }
         youTubeKey = key
 
@@ -267,9 +283,15 @@ struct TrailerClip: View {
 
     private func stop() {
         guard youTubeKey != nil || isVisible else { return }
-        withAnimation(.easeInOut(duration: 0.3)) { isVisible = false }
-        youTubeKey = nil
+        // Removed only once it is fully transparent: taken away at once, it
+        // cuts to the artwork in a single frame, which reads as a flicker.
+        withAnimation(.easeInOut(duration: 0.5)) { isVisible = false }
         onPlayingChange(false)
+        teardown?.cancel()
+        teardown = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(550))
+            if !Task.isCancelled { youTubeKey = nil }
+        }
     }
 }
 

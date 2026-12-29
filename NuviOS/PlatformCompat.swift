@@ -270,3 +270,16 @@ enum PlatformScreen {
         #endif
     }
 }
+
+/// How far down a full-window screen's top buttons have to start.
+///
+/// On the Mac the window keeps its toolbar strip across the top even while the
+/// toolbar is hidden, and the strip takes every click that lands in it. A
+/// button drawn there looks fine and does nothing.
+enum WindowStrip {
+    #if os(macOS)
+    static let clearance: CGFloat = 60
+    #else
+    static let clearance: CGFloat = 14
+    #endif
+}

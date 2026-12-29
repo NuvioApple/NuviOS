@@ -77,6 +77,7 @@ enum PlaybackProgress {
             entries[key] = Entry(seconds: seconds, duration: duration, updated: Date())
         }
         save(entries)
+        if seconds / duration >= completionThreshold { markFinished(key: key, at: Date()) }
     }
 
     /// Takes a position recorded elsewhere — another device, through the
@@ -88,6 +89,9 @@ enum PlaybackProgress {
     /// wins.
     static func adopt(key: String, seconds: Double, duration: Double, updated: Date) {
         guard duration > 0, seconds.isFinite, seconds > 0 else { return }
+
+        // Finished here since: the older place in it is no longer wanted.
+        if let finished = finished()[key], finished >= updated { return }
 
         var entries = all()
         if let existing = entries[key], existing.updated >= updated { return }
@@ -103,6 +107,17 @@ enum PlaybackProgress {
             if id == contentID || id.hasPrefix(contentID + ":") { entries.removeValue(forKey: key) }
         }
         save(entries)
+        // What was finished stays finished; it just stops offering what's next.
+        var held = dismissed()
+        held[contentID] = Date()
+        UserDefaults.standard.set(held, forKey: dismissedKey(profile: profileIndex))
+    }
+
+    private static func dismissedKey(profile: Int) -> String { "nuvio.playback.dismissed.\(profile)" }
+
+    /// When each title was last taken off Continue Watching.
+    static func dismissed() -> [String: Date] {
+        UserDefaults.standard.dictionary(forKey: dismissedKey(profile: profileIndex)) as? [String: Date] ?? [:]
     }
 
     static func clear(key: String) {
@@ -128,6 +143,70 @@ enum PlaybackProgress {
             }
             .sorted { $0.value.updated > $1.value.updated }
             .map { ($0.key, $0.value) }
+    }
+
+    // MARK: Finished
+
+    private static func finishedKey(profile: Int) -> String { "nuvio.playback.finished.\(profile)" }
+
+    /// What this profile has watched to the end, and when. A finished title has
+    /// no position left, so without this a show forgot the episode was seen.
+    static func finished() -> [String: Date] {
+        guard let data = UserDefaults.standard.data(forKey: finishedKey(profile: profileIndex)),
+              let decoded = try? JSONDecoder().decode([String: Date].self, from: data)
+        else { return [:] }
+        return decoded
+    }
+
+    /// Notes titles finished on another device, unless what is held is newer.
+    static func adoptFinished(_ incoming: [String: Date]) {
+        var held = finished()
+        var entries = all()
+        for (key, date) in incoming {
+            if let known = held[key], known >= date { continue }
+            if let entry = entries[key] {
+                if entry.updated >= date { continue }
+                entries.removeValue(forKey: key)
+            }
+            held[key] = date
+        }
+        save(entries)
+        saveFinished(held)
+    }
+
+    private static func markFinished(key: String, at date: Date) {
+        var held = finished()
+        held[key] = date
+        saveFinished(held)
+    }
+
+    private static func saveFinished(_ held: [String: Date]) {
+        let kept = held.sorted { $0.value > $1.value }.prefix(1000).map { ($0.key, $0.value) }
+        guard let data = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: kept)) else { return }
+        UserDefaults.standard.set(data, forKey: finishedKey(profile: profileIndex))
+    }
+
+    /// The episode a show carries on with, from whichever was watched last:
+    /// that one if it was left part-way, the one after it if it was finished.
+    /// Nil when nothing was watched, or when no later episode is out.
+    static func upNext(type: String, seasons: [(season: Int, episodes: [MetaVideo])]) -> (episode: MetaVideo, isResume: Bool)? {
+        let episodes = seasons.flatMap(\.episodes)
+        let byKey = Dictionary(episodes.map { ("\(type)|\($0.id)", $0) }, uniquingKeysWith: { first, _ in first })
+
+        let partial = inProgress().lazy.compactMap { row in byKey[row.key].map { ($0, row.entry.updated) } }.first
+        let done = finished().filter { byKey[$0.key] != nil }.max { $0.value < $1.value }
+
+        if let partial, partial.1 >= (done?.value ?? .distantPast) { return (partial.0, true) }
+        guard let done, let last = byKey[done.key] else { return nil }
+
+        // Specials sit outside the story, so a season never runs on into them.
+        let order = (last.season ?? 0) == 0
+            ? episodes.filter { ($0.season ?? 0) == 0 }
+            : seasons.filter { $0.season > 0 }.sorted { $0.season < $1.season }.flatMap(\.episodes)
+        guard let index = order.firstIndex(where: { $0.id == last.id }), index + 1 < order.count else { return nil }
+        let next = order[index + 1]
+        guard !next.isUpcoming else { return nil }
+        return (next, position(for: "\(type)|\(next.id)") != nil)
     }
 
     private static func all() -> [String: Entry] {

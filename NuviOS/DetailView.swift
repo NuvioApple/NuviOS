@@ -1,4 +1,4 @@
-#if os(iOS) || os(macOS) || os(tvOS)
+#if os(iOS) || os(macOS)
 import SwiftUI
 
 /// A title's page on the phone.
@@ -26,14 +26,32 @@ struct DetailView: View {
     @State private var isTrailerPlaying = false
     @State private var scrollProgress: Double = 0
     @State private var related: MetaSelection?
+    /// Which page a Watch Next pick belongs to.
+    @State private var pageID = UUID()
     @State private var pickingStream: StreamOpen?
     /// The episode the viewer tapped in the row, if any.
     @State private var playingVideo: MetaVideo?
     @State private var chosenSeason: Int?
     /// Photos for the cast row, keyed by name — see `loadCastPhotos`.
     @State private var castPhotos: [String: URL] = [:]
+    /// The cast as TMDB knows them, which is what makes a face lead anywhere.
+    @State private var people: [CastMember] = []
+    @State private var openPerson: CastMember?
+    #if os(macOS)
+    @State private var showsCast = false
+    #endif
+
+    #if !os(macOS)
+    @Namespace private var seasonRow
+    #endif
 
     private var item: MetaItem { selection.item }
+
+    #if os(macOS)
+    private var sidePadding: CGFloat { Phone.pagePadding }
+    #else
+    private let sidePadding: CGFloat = 20
+    #endif
 
     private var backdropURL: URL? {
         AddonClient.resolve(
@@ -70,15 +88,26 @@ struct DetailView: View {
         ZStack(alignment: .top) {
             palette.background.ignoresSafeArea()
 
+            #if os(macOS)
+            // An overlay, so a trailer filling a tall window, and wider than
+            // it, can't stretch the page with it.
+            Color.clear
+                .overlay { backdrop }
+                .clipped()
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            #endif
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     artwork
                     actions
                     synopsisBlock
-                    factSheet
+                    // What there is to watch comes before facts about it.
                     episodesBlock
                     castBlock
                     moreLikeThisBlock
+                    factSheet
                 }
                 .padding(.bottom, 48)
             }
@@ -88,19 +117,38 @@ struct DetailView: View {
 
             // Our own bar: the system one can't be transparent over artwork and
             // then solid over the facts without fighting the scroll edge effect.
+            // The Mac has the window's own back button, and no strip to put a
+            // title on.
+            #if !os(macOS)
             navigationBar
+            #endif
         }
         .platformHiddenNavigationBar()
+        .navigationDestination(item: $openPerson) { PersonScreen(member: $0) }
+        #if os(macOS)
+        .navigationDestination(isPresented: $showsCast) {
+            CastListScreen(title: detail?.name ?? item.name, people: people)
+        }
+        #endif
         .navigationDestination(item: $related) { selection in
             DetailView(selection: selection)
         }
-        .sheet(item: $pickingStream) { open in
-            StreamPicker(selection: selection, detail: detail, startsFromBeginning: open.fromStart)
-                .platformSheetSizing()
+        .platformPickerCover(item: $pickingStream, detail: detail) { open in
+            StreamPicker(selection: selection, detail: detail, startsFromBeginning: open.fromStart, pageID: pageID)
         }
-        .sheet(item: $playingVideo) { video in
+        .onReceive(NotificationCenter.default.publisher(for: WatchNextChoice.picked)) { note in
+            guard let choice = note.object as? WatchNextChoice, choice.pageID == pageID else { return }
+            related = choice.selection
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PlayerExit.saved)) { _ in progressVersion += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: PlayerExit.playNext)) { note in
+            guard let id = note.object as? String,
+                  let next = detail?.seasons.flatMap(\.episodes).first(where: { $0.id == id }) else { return }
+            chosenSeason = next.season
+            playingVideo = next
+        }
+        .platformPickerCover(item: $playingVideo, detail: detail) { video in
             StreamPicker(selection: selection, detail: detail, video: video)
-                .platformSheetSizing()
         }
         .task {
             do {
@@ -127,17 +175,14 @@ struct DetailView: View {
     /// TMDB found nothing whatsoever for the title — no key configured, or no
     /// match — so the row still isn't empty with no key at all. See Cast.swift.
     private func loadCastPhotos() async {
-        let names = detail?.cast.prefix(12) ?? []
-        guard !names.isEmpty else { return }
-
-        if let members = await CastService.shared.cast(for: item, apiKey: tmdb.effectiveAPIKey) {
-            var byName: [String: URL] = [:]
-            for member in members where member.profileURL != nil {
-                byName[member.name.lowercased()] = member.profileURL
-            }
-            castPhotos = byName
+        if let members = await CastService.shared.cast(for: item, apiKey: tmdb.effectiveAPIKey),
+           !members.isEmpty {
+            people = members
             return
         }
+
+        let names = detail?.cast.prefix(12) ?? []
+        guard !names.isEmpty else { return }
 
         var byName: [String: URL] = [:]
         await withTaskGroup(of: (String, URL?).self) { group in
@@ -191,6 +236,70 @@ struct DetailView: View {
 
     // MARK: Artwork
 
+    /// The picture or trailer, dimming as the page is scrolled so what is being
+    /// read stands clear of it. On the Mac it stays put and the page slides
+    /// over it.
+    private var backdrop: some View {
+        ZStack {
+            // Held to the block's own size. A filled image is taller than
+            // that, and stretched the gradient with it, so the dark end was
+            // cut off and the picture stopped at a hard line. From the top,
+            // so it is feet that get cropped and not faces.
+            Color.clear.overlay(alignment: .top) {
+                RemoteImage(url: backdropURL) {
+                    AnyView(Color.white.opacity(0.05))
+                }
+            }
+            .clipped()
+            #if os(macOS)
+            // The still only: live video blinks when a blur is put on it.
+            .blur(radius: scrollProgress * 10, opaque: true)
+            #endif
+
+            #if os(iOS) || os(macOS)
+            // Off once the page scrolls past the artwork, so a trailer
+            // never plays unseen under the facts.
+            Color.clear.overlay {
+                TrailerClip(
+                    item: item,
+                    addonBaseURL: selection.addonBaseURL,
+                    isActive: scrollProgress < 0.8,
+                    isMuted: trailerMuted,
+                    onPlayingChange: { isTrailerPlaying = $0 }
+                )
+                // Widescreen trailers have black bars in the video itself. A
+                // 2.39:1 film in a 16:9 frame needs this much to lose them.
+                .scaleEffect(1.35)
+            }
+            .clipped()
+            #endif
+
+            // The solid dark end gives way on the Mac as the page scrolls, or
+            // the picture would be hidden wherever the list passes over it.
+            VStack(spacing: 0) {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.30), location: 0),
+                        .init(color: .black.opacity(0.05), location: 0.32),
+                        .init(color: .black.opacity(0.62), location: 0.7),
+                        .init(color: palette.background.opacity(0.94), location: 0.92),
+                        .init(color: palette.background, location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: Phone.detailArtworkHeight)
+                #if os(macOS)
+                palette.background
+                #endif
+            }
+            #if os(macOS)
+            .opacity(1 - scrollProgress * 0.9)
+            #endif
+        }
+        .overlay { palette.background.opacity(scrollProgress * 0.7) }
+    }
+
     /// The backdrop, the title treatment in its dark lower third, and the
     /// facts line under it — one composed block that melts into the page.
     private var artwork: some View {
@@ -209,37 +318,9 @@ struct DetailView: View {
         .frame(maxWidth: Phone.readableWidth)
         .frame(maxWidth: .infinity)
         .frame(height: Phone.detailArtworkHeight)
-        .background {
-            ZStack {
-                RemoteImage(url: backdropURL) {
-                    AnyView(Color.white.opacity(0.05))
-                }
-
-                #if os(iOS) || os(macOS)
-                // Off once the page scrolls past the artwork, so a trailer
-                // never plays unseen under the facts.
-                TrailerClip(
-                    item: item,
-                    addonBaseURL: selection.addonBaseURL,
-                    isActive: scrollProgress < 0.8,
-                    isMuted: trailerMuted,
-                    onPlayingChange: { isTrailerPlaying = $0 }
-                )
-                #endif
-
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.30), location: 0),
-                        .init(color: .black.opacity(0.05), location: 0.32),
-                        .init(color: .black.opacity(0.62), location: 0.7),
-                        .init(color: palette.background.opacity(0.94), location: 0.92),
-                        .init(color: palette.background, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-        }
+        #if !os(macOS)
+        .background { backdrop }
+        #endif
         // The artwork is the only thing allowed past the safe area; the clip
         // keeps a `.fill` image from widening the page.
         .clipped()
@@ -271,6 +352,14 @@ struct DetailView: View {
         }
     }
 
+    /// BingeCat draws the scores into the title logo itself, so a star under
+    /// it would say the same thing twice.
+    private var logoShowsRating: Bool {
+        guard let logoURL, let host = logoURL.host()?.lowercased() else { return false }
+        return (host == "bingecat.com" || host.hasSuffix(".bingecat.com"))
+            && logoURL.path().contains("logo-stremio")
+    }
+
     private var factsLine: String {
         var parts: [String] = []
         if let year = (detail?.releaseInfo ?? item.releaseInfo)?.trimmed.nilWhenEmpty {
@@ -278,7 +367,7 @@ struct DetailView: View {
         }
         parts.append(HomeViewModel.typeLabel(item.type))
         if let runtime = detail?.runtime?.trimmed.nilWhenEmpty { parts.append(runtime) }
-        if let rating = (detail?.imdbRating ?? item.imdbRating)?.trimmed.nilWhenEmpty {
+        if !logoShowsRating, let rating = (detail?.imdbRating ?? item.imdbRating)?.trimmed.nilWhenEmpty {
             parts.append("★ \(rating)")
         }
         return parts.joined(separator: "  ·  ")
@@ -318,84 +407,109 @@ struct DetailView: View {
 
     // MARK: Actions
 
-    /// The action row, led by Play. A series opens on its episode list, a
-    /// movie straight on its sources — the sheet decides which from the meta
-    /// it was handed, so the button reads the same either way.
+    /// The action row, led by Play for a film.
     private var actions: some View {
-        VStack(spacing: 12) {
-            // A series has no Play button: its episode row, further down the
-            // page, is the way in, and a button that only opened a list of the
-            // same episodes was a step for nothing.
-            if !isSeries {
-                // A film part-watched says so: Resume picks up where it was
-                // left, Restart opens at the top. A bare Play there read as
-                // "starts over", and viewers went hunting for their place.
-                if let resumeAt = movieResumePoint {
-                    HStack(spacing: 12) {
-                        Button {
-                            pickingStream = StreamOpen(fromStart: false)
-                        } label: {
-                            Label("Resume from \(NuvioPlayerModel.timecode(resumeAt))", systemImage: "play.fill")
-                                .font(.headline)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.glass)
-
-                        Button {
-                            pickingStream = StreamOpen(fromStart: true)
-                        } label: {
-                            Label("Restart", systemImage: "arrow.counterclockwise")
-                                .font(.headline)
-                                .lineLimit(1)
-                                .padding(.vertical, 6)
-                                .padding(.horizontal, 10)
-                        }
-                        .buttonStyle(.glass)
-                    }
-                } else {
-                    Button {
-                        pickingStream = StreamOpen(fromStart: false)
-                    } label: {
-                        Label("Play", systemImage: "play.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.glass)
-                }
+        VStack(spacing: 16) {
+            if let progress = watchedProgress {
+                WatchedBar(progress: progress, compact: true)
             }
-
-            HStack(spacing: 34) {
-                DetailAction(
-                    title: isSaved ? "In My List" : "My List",
-                    systemImage: isSaved ? "checkmark" : "plus"
-                ) {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                        library.toggle(item, addonBaseURL: selection.addonBaseURL)
-                    }
-                }
-
-                // Takes the film off Continue Watching here and on the account.
-                if !isSeries, movieResumePoint != nil {
-                    DetailAction(title: "Clear Progress", systemImage: "xmark.circle") {
-                        let id = item.id
-                        PlaybackProgress.clear(contentID: id)
-                        withAnimation { progressVersion += 1 }
-                        Task { await ContinueWatchingLoader.remove(contentID: id, session: session, profile: profiles.current) }
-                    }
-                }
-
-                PlatformShareButton(text: shareText)
-            }
+            GlidingActions(actions: titleActions, openWidth: isSeries ? 196 : 146)
         }
         .padding(.horizontal, 20)
-        .frame(maxWidth: Phone.readableWidth)
         .frame(maxWidth: .infinity)
     }
 
-    private var isSeries: Bool { detail?.seasons.isEmpty == false }
+    private var titleActions: [GlidingAction] {
+        var actions: [GlidingAction] = []
+
+        if isSeries {
+            // Straight to the episode being watched, or the first.
+            if let next = resumeEpisode ?? firstEpisode {
+                let verb = upNext?.isResume == true ? "Resume" : "Play"
+                actions.append(GlidingAction(
+                    id: "play", title: [verb, next.code].compactMap { $0 }.joined(separator: " "),
+                    icon: "play.fill", isProminent: true
+                ) {
+                    playingVideo = next
+                })
+            }
+        } else {
+            // A film part-watched says so: a bare Play there read as "starts
+            // over", and viewers went hunting for their place.
+            let isPartWatched = movieResumePoint != nil
+            actions.append(GlidingAction(
+                id: "play", title: isPartWatched ? "Resume" : "Play", icon: "play.fill", isProminent: true
+            ) {
+                pickingStream = StreamOpen(fromStart: false)
+            })
+            if isPartWatched {
+                actions.append(GlidingAction(id: "restart", title: "Restart", icon: "backward.end.fill") {
+                    pickingStream = StreamOpen(fromStart: true)
+                })
+                // Takes the film off Continue Watching here and on the account.
+                actions.append(GlidingAction(id: "clear", title: "Clear", icon: "minus.circle") {
+                    let id = item.id
+                    PlaybackProgress.clear(contentID: id)
+                    withAnimation { progressVersion += 1 }
+                    Task { await ContinueWatchingLoader.remove(contentID: id, session: session, profile: profiles.current) }
+                })
+            }
+        }
+
+        actions.append(GlidingAction(
+            id: "list", title: isSaved ? "In My List" : "My List", icon: isSaved ? "checkmark" : "plus"
+        ) {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                library.toggle(item, addonBaseURL: selection.addonBaseURL)
+            }
+        })
+        #if os(macOS)
+        if !people.isEmpty {
+            actions.append(GlidingAction(
+                id: "cast", title: "Cast", icon: "person.2.fill",
+                people: Array(people.prefix(6)), openPerson: { openPerson = $0 }
+            ) {
+                showsCast = true
+            })
+        }
+        #endif
+        actions.append(GlidingAction(id: "share", title: "Share", icon: "square.and.arrow.up") {
+            SharePresenter.share(shareText)
+        })
+        return actions
+    }
+
+    /// How far into the film, or the episode Play resumes, the viewer is.
+    private var watchedProgress: PlaybackProgress.Entry? {
+        _ = progressVersion
+        let id: String
+        if isSeries {
+            guard let resumeEpisode else { return nil }
+            id = resumeEpisode.id
+        } else {
+            guard movieResumePoint != nil else { return nil }
+            id = item.id
+        }
+        return PlaybackProgress.inProgress().first { $0.key == "\(item.type)|\(id)" }?.entry
+    }
+
+    /// Known before the episodes are, so a show never offers a film's Play.
+    private var isSeries: Bool { detail?.seasons.isEmpty == false || item.type.lowercased() == "series" }
+
+    private var firstEpisode: MetaVideo? {
+        let seasons = detail?.seasons ?? []
+        return (seasons.first { $0.season > 0 } ?? seasons.first)?.episodes.first
+    }
+
+    /// The episode this viewer carries on with: the one left part-way, or the
+    /// one after the last they finished.
+    private var upNext: (episode: MetaVideo, isResume: Bool)? {
+        _ = progressVersion
+        guard let seasons = detail?.seasons, !seasons.isEmpty else { return nil }
+        return PlaybackProgress.upNext(type: item.type, seasons: seasons)
+    }
+
+    private var resumeEpisode: MetaVideo? { upNext?.episode }
 
     /// Where a part-watched film was left, keyed exactly as the player records
     /// it. Nil for a film never started, or one barely begun.
@@ -419,21 +533,37 @@ struct DetailView: View {
     @ViewBuilder
     private var synopsisBlock: some View {
         if let synopsis {
-            VStack(alignment: .leading, spacing: 6) {
+            let lines = 4
+            #if os(macOS)
+            let isLong = synopsis.count > 340
+            #else
+            let isLong = synopsis.count > 170
+            #endif
+
+            VStack(spacing: 8) {
                 Text(synopsis)
+                    #if os(macOS)
+                    .font(.system(size: 16))
+                    .multilineTextAlignment(.center)
+                    #else
                     .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    #endif
                     .lineSpacing(3)
                     .foregroundStyle(.white.opacity(0.82))
-                    .lineLimit(synopsisExpanded ? nil : 4)
+                    .lineLimit(synopsisExpanded || !isLong ? nil : lines)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Button(synopsisExpanded ? "Less" : "More") {
-                    withAnimation(.easeInOut(duration: 0.2)) { synopsisExpanded.toggle() }
+                if isLong {
+                    Button(synopsisExpanded ? "Less" : "More") {
+                        withAnimation(.easeInOut(duration: 0.2)) { synopsisExpanded.toggle() }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.accent)
                 }
-                .font(.subheadline.weight(.semibold))
-                .tint(palette.accent)
             }
-            .frame(maxWidth: Phone.readableWidth, alignment: .leading)
+            .frame(maxWidth: Phone.readableWidth)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, 20)
         } else if failed {
@@ -451,77 +581,131 @@ struct DetailView: View {
         let seasons = detail?.seasons ?? []
 
         if !seasons.isEmpty {
-            let active = chosenSeason ?? seasons.first?.season
+            let active = chosenSeason ?? resumeEpisode?.season
+                ?? (seasons.first { $0.season > 0 } ?? seasons.first)?.season
             let episodes = seasons.first { $0.season == active }?.episodes ?? []
+            let progress = Dictionary(
+                PlaybackProgress.inProgress().map { ($0.key, $0.entry.seconds / $0.entry.duration) },
+                uniquingKeysWith: { first, _ in first }
+            )
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 14) {
                 Text("Episodes")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, sidePadding)
 
+                #if os(macOS)
+                EpisodeListMac(
+                    item: item, seasons: seasons, active: active, resume: resumeEpisode,
+                    baseURL: selection.addonBaseURL, progress: progress,
+                    choose: { chosenSeason = $0 }, play: { playingVideo = $0 }
+                )
+                .padding(.horizontal, sidePadding)
+                #else
                 if seasons.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 10) {
                             ForEach(seasons, id: \.season) { season in
-                                let label = season.season == 0 ? "Specials" : "Season \(season.season)"
-                                Button {
-                                    chosenSeason = season.season
-                                } label: {
-                                    Text(label)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(season.season == active ? .white : .white.opacity(0.7))
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(
-                                            Capsule().fill(
-                                                season.season == active
-                                                    ? palette.accent.opacity(0.85)
-                                                    : Color.white.opacity(0.10)
-                                            )
-                                        )
-                                }
-                                .buttonStyle(.plain)
+                                seasonButton(season.season, isActive: season.season == active)
                             }
                         }
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, sidePadding)
+                        .padding(.vertical, 2)
                     }
                 }
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(episodes) { episode in
-                            EpisodeCard(
-                                episode: episode,
-                                addonBaseURL: selection.addonBaseURL
-                            ) {
-                                playingVideo = episode
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 16) {
+                            ForEach(episodes) { episode in
+                                EpisodeCard(
+                                    episode: episode,
+                                    addonBaseURL: selection.addonBaseURL,
+                                    progress: progress["\(item.type)|\(episode.id)"]
+                                ) {
+                                    playingVideo = episode
+                                }
+                                .id(episode.id)
                             }
                         }
+                        .padding(.horizontal, sidePadding)
+                        .padding(.vertical, 6)
                     }
-                    .padding(.horizontal, 20)
+                    .onAppear {
+                        guard let resumeEpisode, resumeEpisode.id != episodes.first?.id,
+                              episodes.contains(where: { $0.id == resumeEpisode.id }) else { return }
+                        proxy.scrollTo(resumeEpisode.id, anchor: .center)
+                    }
                 }
+                // A fresh row per season, so each opens at its own start.
+                .id(active)
+                .transition(.opacity)
+                #endif
             }
         }
     }
 
+    #if !os(macOS)
+    /// Glass, with one white highlight that glides to the open season.
+    private func seasonButton(_ season: Int, isActive: Bool) -> some View {
+        Button {
+            withAnimation(.smooth(duration: 0.28)) { chosenSeason = season }
+        } label: {
+            Text(season == 0 ? "Specials" : "Season \(season)")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(isActive ? .black : .white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .background {
+                    if isActive {
+                        Capsule().fill(.white).matchedGeometryEffect(id: "season", in: seasonRow)
+                    } else {
+                        Color.clear
+                            .glassEffect(.regular, in: .capsule)
+                            .overlay { Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
+                    }
+                }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.pressable)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+    #endif
+
     @ViewBuilder
     private var castBlock: some View {
-        if let cast = detail?.cast, !cast.isEmpty {
+        let names = detail?.cast ?? []
+        if !people.isEmpty || !names.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Cast")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, sidePadding)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 12) {
-                        ForEach(cast.prefix(12), id: \.self) { name in
-                            CastChip(name: name, photoURL: castPhotos[name.lowercased()])
+                        if people.isEmpty {
+                            // Bare names, from the addon: nobody to look up.
+                            ForEach(names.prefix(12), id: \.self) { name in
+                                CastChip(name: name, photoURL: castPhotos[name.lowercased()])
+                            }
+                        } else {
+                            ForEach(people.prefix(20)) { member in
+                                Button { openPerson = member } label: {
+                                    CastChip(name: member.name, photoURL: member.profileURL)
+                                        .contentShape(.rect)
+                                }
+                                .buttonStyle(.pressable)
+                                .accessibilityLabel(member.name)
+                                .accessibilityHint("Shows their films and series")
+                            }
                         }
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, sidePadding)
                 }
+                // A face grows past the row's edge under the cursor.
+                .scrollClipDisabled()
             }
         }
     }
@@ -534,7 +718,7 @@ struct DetailView: View {
                 Text("More Like This")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, sidePadding)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: Phone.posterSpacing) {
@@ -552,7 +736,7 @@ struct DetailView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, sidePadding)
                 }
             }
         }
@@ -562,13 +746,18 @@ struct DetailView: View {
     private var factSheet: some View {
         let entries = factEntries
         if !entries.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            #if os(macOS)
+            let layout = AnyLayout(HStackLayout(alignment: .top, spacing: 56))
+            #else
+            let layout = AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            #endif
+
+            layout {
                 ForEach(entries, id: \.label) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.label.uppercased())
-                            .font(.caption2.weight(.heavy))
-                            .tracking(1)
-                            .foregroundStyle(.white.opacity(0.4))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(entry.label)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.5))
 
                         Text(entry.value)
                             .font(.subheadline)
@@ -577,12 +766,9 @@ struct DetailView: View {
                     }
                 }
             }
-            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassCard(cornerRadius: 22)
-            .frame(maxWidth: Phone.readableWidth)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, sidePadding)
+            .padding(.top, 8)
         }
     }
 
@@ -605,36 +791,21 @@ struct DetailView: View {
 
 // MARK: - Pieces
 
-/// A stacked icon-over-label control, the shape the streaming apps use for
-/// everything that isn't Play.
-private struct DetailAction: View {
-    let title: String
-    let systemImage: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(height: 22)
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            .foregroundStyle(.white.opacity(0.9))
-            .frame(width: 70)
-        }
-        .buttonStyle(.pressable)
-    }
-}
-
 /// Addons send cast as plain names with no photos — `photoURL`, when TMDB or
 /// Wikipedia has matched one (see `DetailView.loadCastPhotos`), is what turns
 /// this from a monogram into an actual portrait.
 private struct CastChip: View {
     @Environment(\.palette) private var palette
     let name: String
+    #if os(macOS)
+    static let face: CGFloat = 84
+    static let nameFont = Font.system(size: 13, weight: .medium)
+    #else
+    static let face: CGFloat = 56
+    static let nameFont = Font.caption2
+    #endif
     var photoURL: URL?
+    @State private var isHovered = false
 
     private var initials: String {
         name.split(separator: " ").prefix(2)
@@ -647,7 +818,7 @@ private struct CastChip: View {
         Text(initials)
             .font(.headline)
             .foregroundStyle(.white.opacity(0.9))
-            .frame(width: 56, height: 56)
+            .frame(width: Self.face, height: Self.face)
             .background {
                 LinearGradient(
                     colors: [
@@ -672,27 +843,36 @@ private struct CastChip: View {
                     monogram
                 }
             }
-            .frame(width: 56, height: 56)
+            .frame(width: Self.face, height: Self.face)
             .clipShape(Circle())
-            .overlay { Circle().stroke(.white.opacity(0.16), lineWidth: 1) }
+            .overlay { Circle().stroke(.white.opacity(isHovered ? 0.9 : 0.16), lineWidth: isHovered ? 2 : 1) }
+            .scaleEffect(isHovered ? 1.08 : 1)
+            .animation(.smooth(duration: 0.2), value: isHovered)
 
             Text(name)
-                .font(.caption2)
+                .font(Self.nameFont)
                 .foregroundStyle(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .frame(width: 76)
+                .frame(width: Self.face + 20)
         }
+        #if os(macOS)
+        .onHover { isHovered = $0 }
+        #endif
     }
 }
 
+#if !os(macOS)
 /// One episode in the row: the still, the number and title, a line of synopsis.
 private struct EpisodeCard: View {
     let episode: MetaVideo
     let addonBaseURL: String
+    let progress: Double?
     let action: () -> Void
 
     private let width: CGFloat = 232
+    private let headingFont = Font.subheadline.weight(.semibold)
+    private let overviewFont = Font.caption
 
     private var thumbnailURL: URL? {
         guard let thumbnail = episode.thumbnail?.trimmed, !thumbnail.isEmpty else { return nil }
@@ -700,10 +880,8 @@ private struct EpisodeCard: View {
     }
 
     private var heading: String {
-        [episode.code, episode.title?.trimmed.nilWhenEmpty]
-            .compactMap { $0 }
-            .joined(separator: "  ·  ")
-            .nilWhenEmpty ?? episode.displayTitle
+        guard let number = episode.episode else { return episode.displayTitle }
+        return "\(number). \(episode.title?.trimmed.nilWhenEmpty ?? "Episode \(number)")"
     }
 
     var body: some View {
@@ -729,21 +907,30 @@ private struct EpisodeCard: View {
                         .shadow(radius: 8)
                 }
                 .frame(width: width, height: (width * 9 / 16).rounded())
+                .overlay(alignment: .bottomLeading) {
+                    if let progress {
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(.black.opacity(0.5))
+                            Rectangle().fill(.white).frame(width: width * min(max(progress, 0), 1))
+                        }
+                        .frame(height: 4)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(.white.opacity(0.10), lineWidth: 1)
+                        .strokeBorder(.white.opacity(0.10), lineWidth: 1)
                 }
 
                 Text(heading)
-                    .font(.subheadline.weight(.semibold))
+                    .font(headingFont)
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
 
                 if let overview = episode.overview?.trimmed.nilWhenEmpty {
                     Text(overview)
-                        .font(.caption)
+                        .font(overviewFont)
                         .foregroundStyle(.white.opacity(0.6))
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
@@ -758,4 +945,5 @@ private struct EpisodeCard: View {
         .buttonStyle(.plain)
     }
 }
+#endif
 #endif

@@ -11,7 +11,7 @@ import AVFoundation
 #if os(macOS)
 import AppKit
 
-private final class HeroVideoLayerView: NSView {
+final class HeroVideoLayerView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -23,7 +23,7 @@ private final class HeroVideoLayerView: NSView {
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 
-private struct HeroVideoSurface: NSViewRepresentable {
+struct HeroVideoSurface: NSViewRepresentable {
     let player: AVPlayer
     let onFirstFrame: () -> Void
 
@@ -50,12 +50,12 @@ private struct HeroVideoSurface: NSViewRepresentable {
 #else
 import UIKit
 
-private final class HeroVideoLayerView: UIView {
+final class HeroVideoLayerView: UIView {
     override static var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 
-private struct HeroVideoSurface: UIViewRepresentable {
+struct HeroVideoSurface: UIViewRepresentable {
     let player: AVPlayer
     let onFirstFrame: () -> Void
 

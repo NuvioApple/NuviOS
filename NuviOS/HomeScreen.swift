@@ -356,6 +356,8 @@ struct HomeHero: View {
 
     private var titleContent: some View {
         VStack(alignment: .leading, spacing: metrics.lerp(10, 16)) {
+            HeroTag(hero: current, size: metrics.lerp(12, 20))
+
             HeroTitleTreatment(hero: current, metrics: metrics)
 
             HeroFacts(item: current.item, metrics: metrics)
@@ -639,6 +641,8 @@ struct PinnedHero: View {
 
     private func copy(_ hero: HeroItem) -> some View {
         VStack(alignment: .leading, spacing: metrics.lerp(8, 14)) {
+            HeroTag(hero: hero, size: metrics.lerp(12, 20))
+
             HeroTitleTreatment(hero: hero, metrics: metrics)
             HeroFacts(item: hero.item, metrics: metrics)
             if let synopsis = hero.item.description?.trimmed, !synopsis.isEmpty {

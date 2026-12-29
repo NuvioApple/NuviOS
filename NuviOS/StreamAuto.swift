@@ -135,6 +135,23 @@ extension Stream {
         return bonus
     }
 
+    /// Filmed off a cinema screen (or a pre-release copy): CAM, HDCAM, telesync
+    /// and the like. Matched as whole words, so a name like "Cameron" is safe.
+    var isCameraRip: Bool {
+        hasTag(["cam", "camrip", "cam-rip", "hdcam", "hd-cam", "hdts", "hd-ts", "telesync", "tsrip", "telecine", "hdtc", "screener", "scr", "workprint"])
+    }
+
+    /// How far down the list of last resorts this source is; 0 is an ordinary
+    /// copy. A rung is only used when every rung above it is empty.
+    var lastResort: Int {
+        if isCameraRip { return 3 }
+        // A web link that names no quality is often a cinema recording that
+        // doesn't say so, and has no seeds to vouch for it either.
+        if !isTorrentOnly, advertisedQuality == .unknown { return 2 }
+        guard advertisedQuality == .sd else { return 0 }
+        return descriptor.contains("480") ? 1 : 2
+    }
+
     /// A camera rip claiming 1080p is still a camera rip.
     ///
     /// High dynamic range is marked down here rather than up. It is the
@@ -154,6 +171,51 @@ extension Stream {
         }
         if text.contains("hardcoded") || text.contains("hc ") { penalty += 6 }
         return penalty
+    }
+}
+
+extension Array where Element == Stream {
+    /// The best kind of copy there is, and nothing below it: ordinary ones,
+    /// else 480p, else lower or unnamed, else a cinema recording.
+    var bestAvailable: [Stream] {
+        let best = map(\.lastResort).min()
+        return filter { $0.lastResort == best }
+    }
+
+    /// The torrents the app may try by itself, the most seeds first.
+    ///
+    /// Seeds alone decide between files worth playing. What a big swarm can't
+    /// fix waits: 480p, lower, and cinema recordings until there is nothing
+    /// better (`bestAvailable`), and 1440p/4K until no lighter file has a
+    /// working swarm.
+    var bestSeededTorrents: [Stream] {
+        // The same torrent from two addons would use up two of the tries, so
+        // it is listed once, with the higher count.
+        var best: [String: Stream] = [:]
+        for stream in self where stream.isTorrentOnly {
+            let key = stream.infoHash?.lowercased() ?? stream.id
+            if let held = best[key], (held.seeders ?? -1) >= (stream.seeders ?? -1) { continue }
+            best[key] = stream
+        }
+        var pool = Array(best.values)
+        // Nobody sharing it, or nobody saying so: only if that is all there is.
+        let seeded = pool.filter { ($0.seeders ?? 0) > 0 }
+        if !seeded.isEmpty { pool = seeded }
+        pool = pool.bestAvailable
+
+        func tier(_ stream: Stream) -> Int {
+            if (stream.seeders ?? 0) < 5 { return 2 }
+            return stream.advertisedQuality > .hd1080 ? 1 : 0
+        }
+        return pool.sorted {
+            let (a, b) = (tier($0), tier($1))
+            if a != b { return a < b }
+            let (x, y) = ($0.seeders ?? 0, $1.seeders ?? 0)
+            if x != y { return x > y }
+            // Equal seeds: the smaller file starts sooner.
+            let (m, n) = ($0.sizeGB ?? .infinity, $1.sizeGB ?? .infinity)
+            return m != n ? m < n : $0.id < $1.id
+        }
     }
 }
 
@@ -459,8 +521,8 @@ final class StreamAutoSelector: ObservableObject {
         // ones only if nothing is marked; known-uncached ones never.
         // Dialling is itself a request: an uncached debrid link probed here
         // would start a download on the host, so unsafe rows are never probed.
-        // 480p and below is never worth starting, however fast it would be.
-        let playable = Self.deduplicated(streams.filter { $0.isPlayable && $0.isSafeToStart && $0.advertisedQuality != .sd })
+        // 480p, lower, and cinema recordings only when nothing better exists.
+        let playable = Self.deduplicated(streams.filter { $0.isPlayable && $0.isSafeToStart }).bestAvailable
         let ready = playable.filter { $0.cacheState == .ready }
         let unknown = playable.filter { $0.cacheState == .unknown }
         let candidates = (ready.isEmpty ? unknown : ready)

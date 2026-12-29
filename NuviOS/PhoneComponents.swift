@@ -62,6 +62,19 @@ enum Phone {
     static var pagePadding: CGFloat { (16 * scale).rounded() }
     static var posterWidth: CGFloat { (118 * scale).rounded() }
     static var posterHeight: CGFloat { (posterWidth * 3 / 2).rounded() }
+    /// The row Home leads with is drawn larger. Not on the television, where
+    /// the fixed hero leaves no room for a taller row.
+    static var featuredPosterWidth: CGFloat {
+        #if os(tvOS)
+        posterWidth
+        #else
+        (posterWidth * 1.3).rounded()
+        #endif
+    }
+    /// A landscape card stands lower than a poster, so its row doesn't
+    /// outweigh the ones around it.
+    static var landscapeCardHeight: CGFloat { (posterHeight * 0.85).rounded() }
+    static var landscapeCardWidth: CGFloat { (landscapeCardHeight * 16 / 9).rounded() }
     static var posterRadius: CGFloat { (10 * scale).rounded() }
     static var posterSpacing: CGFloat { (10 * scale).rounded() }
     static var shelfSpacing: CGFloat { (26 * scale).rounded() }
@@ -235,6 +248,8 @@ struct RowMetrics {
     }
 }
 
+#endif
+
 /// The line or two a card shows about a title while it is open.
 ///
 /// A catalog row carries only what the addon chose to put in it, and plenty of
@@ -250,9 +265,13 @@ final class SynopsisCache {
     static let shared = SynopsisCache()
 
     private var byKey: [String: String] = [:]
-    /// Keys being fetched right now, so a pointer wavering over one card can't
-    /// put the same request out twice.
-    private var inFlight: Set<String> = []
+    /// Meta requests asked so far, shared by the synopsis and the backdrop so
+    /// one title is only ever asked about once.
+    @ObservationIgnored private var details: [String: Task<MetaDetail?, Never>] = [:]
+    @ObservationIgnored private var backdrops: [String: URL] = [:]
+
+    /// Knows most titles by IMDb id, for rows whose own addon has no backdrop.
+    private static let fallbackBaseURL = "https://v3-cinemeta.strem.io"
 
     private init() {}
 
@@ -268,20 +287,104 @@ final class SynopsisCache {
         guard (item.description?.trimmed ?? "").isEmpty, !addonBaseURL.isEmpty else { return }
 
         let key = Self.key(item, addonBaseURL)
-        guard byKey[key] == nil, !inFlight.contains(key) else { return }
+        guard byKey[key] == nil else { return }
 
-        inFlight.insert(key)
         Task { @MainActor in
-            let detail = try? await AddonClient().meta(
-                baseURL: addonBaseURL,
-                type: item.type,
-                id: item.id
-            )
-            inFlight.remove(key)
+            let detail = await detail(for: item, addonBaseURL: addonBaseURL)
             guard let text = detail?.description?.trimmed, !text.isEmpty else { return }
 
             byKey[key] = Self.shortened(text)
         }
+    }
+
+    /// The landscape art for a card: the row's own, or the title's from its
+    /// addon, or Cinemeta's. BingeCat's rows, for one, carry only posters.
+    func backdrop(for item: MetaItem, addonBaseURL: String) async -> URL? {
+        if let own = Self.backdropURL(item.background, addonBaseURL) { return own }
+
+        let key = Self.key(item, addonBaseURL)
+        if let known = backdrops[key] { return known }
+
+        var found: URL?
+        if !addonBaseURL.isEmpty {
+            found = Self.backdropURL(
+                await detail(for: item, addonBaseURL: addonBaseURL)?.background,
+                addonBaseURL
+            )
+        }
+        if found == nil, item.id.hasPrefix("tt") {
+            found = Self.backdropURL(
+                await detail(for: item, addonBaseURL: Self.fallbackBaseURL)?.background,
+                Self.fallbackBaseURL
+            )
+        }
+        if let found { backdrops[key] = found }
+        return found
+    }
+
+    /// The item with its genre, year and rating filled in where the row left
+    /// them out, for cards that print those on the artwork.
+    func completed(_ item: MetaItem, addonBaseURL: String) async -> MetaItem {
+        let hasRating = !(item.imdbRating?.trimmed ?? "").isEmpty
+        let hasYear = !(item.releaseInfo?.trimmed ?? "").isEmpty
+        guard item.genres.isEmpty || !hasRating || !hasYear else { return item }
+
+        let base = item.id.hasPrefix("tt") ? Self.fallbackBaseURL : addonBaseURL
+        guard !base.isEmpty, let detail = await detail(for: item, addonBaseURL: base) else { return item }
+        return MetaItem(
+            id: item.id,
+            type: item.type,
+            name: item.name,
+            poster: item.poster,
+            background: item.background,
+            logo: item.logo,
+            description: item.description,
+            releaseInfo: hasYear ? item.releaseInfo : detail.releaseInfo,
+            imdbRating: hasRating ? item.imdbRating : detail.imdbRating,
+            genres: item.genres.isEmpty ? detail.genres : item.genres
+        )
+    }
+
+    /// The item with the backdrop, logo and genres the hero draws, or nil when
+    /// no backdrop exists: a stretched poster behind a title looks broken.
+    func heroReady(_ item: MetaItem, addonBaseURL: String) async -> MetaItem? {
+        guard let backdrop = await backdrop(for: item, addonBaseURL: addonBaseURL) else { return nil }
+        let base = item.id.hasPrefix("tt") ? Self.fallbackBaseURL : addonBaseURL
+        let ownLogo = (item.logo?.trimmed).flatMap { $0.isEmpty ? nil : $0 }
+        let detail = ownLogo == nil || item.genres.isEmpty
+            ? await detail(for: item, addonBaseURL: base) : nil
+        return MetaItem(
+            id: item.id,
+            type: item.type,
+            name: item.name,
+            poster: item.poster,
+            background: backdrop.absoluteString,
+            logo: ownLogo ?? detail?.logo,
+            description: item.description ?? detail?.description,
+            releaseInfo: item.releaseInfo ?? detail?.releaseInfo,
+            imdbRating: item.imdbRating ?? detail?.imdbRating,
+            genres: item.genres.isEmpty ? detail?.genres ?? [] : item.genres
+        )
+    }
+
+    private static func backdropURL(_ value: String?, _ addonBaseURL: String) -> URL? {
+        guard let value = value?.trimmed, !value.isEmpty else { return nil }
+        return AddonClient.resolve(value, relativeTo: addonBaseURL)
+    }
+
+    /// One request per title, joined by anyone who asks while it is running.
+    /// A failed one is forgotten, so the next hover tries again.
+    private func detail(for item: MetaItem, addonBaseURL: String) async -> MetaDetail? {
+        let key = Self.key(item, addonBaseURL)
+        if let running = details[key] { return await running.value }
+
+        let task = Task {
+            try? await AddonClient().meta(baseURL: addonBaseURL, type: item.type, id: item.id)
+        }
+        details[key] = task
+        let detail = await task.value
+        if detail == nil { details[key] = nil }
+        return detail
     }
 
     /// A card is not a detail page. Two lines is what there is room for beside
@@ -310,6 +413,8 @@ final class SynopsisCache {
         "\(addonBaseURL)|\(item.type)|\(item.id)"
     }
 }
+
+#if os(macOS)
 
 /// A card's position along the shelf holding it, which is how it tells that
 /// shelf which cards are the ones after it. Absent outside a shelf.
@@ -462,13 +567,24 @@ extension ButtonStyle where Self == PressableStyle {
 struct PosterCard: View {
     let item: MetaItem
     let addonBaseURL: String
-    /// 1-based position, drawn as a large numeral beside the poster. Only the
-    /// ranked rows pass this.
+    /// 1-based position, drawn in glass on the artwork. Only the ranked rows
+    /// pass this.
     var rank: Int?
+    /// Shows the title's backdrop at 16:9 instead of its poster.
+    var isLandscape = false
     var width: CGFloat = Phone.posterWidth
     let action: () -> Void
 
-    private var height: CGFloat { (width * 3 / 2).rounded() }
+    /// The backdrop a landscape card shows, once it is known.
+    @State private var wideURL: URL?
+    /// The item with the facts a ranked card prints, once they are known.
+    @State private var completedItem: MetaItem?
+
+    private var height: CGFloat {
+        isLandscape ? Phone.landscapeCardHeight : (width * 3 / 2).rounded()
+    }
+    /// The card's own place in the row, before any hovering.
+    private var slotWidth: CGFloat { isLandscape ? landscapeWidth : width }
     /// The hovered card keeps the poster's height and widens to 16:9, so a
     /// shelf stays one consistent height whatever the pointer is over.
     private var landscapeWidth: CGFloat { (height * 16 / 9).rounded() }
@@ -482,8 +598,13 @@ struct PosterCard: View {
     /// is an answer to intent rather than to a pointer crossing the shelf.
     /// Hovering alone starts the backdrop loading; only this opens the card.
     @State private var isExpanded = false
-    /// The card is loading its backdrop in the background, ahead of opening.
-    @State private var isPreloadingBackdrop = false
+    /// The backdrop being loaded in the background, ahead of opening.
+    @State private var backdropURL: URL?
+    /// That backdrop has arrived. The card only opens once it has: widened
+    /// without one, it is just the poster blown up.
+    @State private var isBackdropReady = false
+    /// The pointer has stayed long enough to mean it.
+    @State private var hasRested = false
     @State private var expandTask: Task<Void, Never>?
     /// Absent whenever a card is used outside a shelf — a grid, a detail page —
     /// where there is no row of neighbours to stand aside and the card simply
@@ -531,19 +652,14 @@ struct PosterCard: View {
             // keeps exactly the card it had.
             FocusReader { isFocused in
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .bottom, spacing: rank == nil ? 0 : -width * 0.08) {
-                        if let rank {
-                            RankNumeral(rank: rank, height: height)
+                    poster
+                        .overlay {
+                            RoundedRectangle(
+                                cornerRadius: Phone.posterRadius,
+                                style: .continuous
+                            )
+                            .strokeBorder(.white.opacity(isFocused ? 1 : 0), lineWidth: 4)
                         }
-                        poster
-                            .overlay {
-                                RoundedRectangle(
-                                    cornerRadius: Phone.posterRadius,
-                                    style: .continuous
-                                )
-                                .strokeBorder(.white.opacity(isFocused ? 1 : 0), lineWidth: 4)
-                            }
-                    }
 
                     #if os(tvOS)
                     // With the fixed hero on, the hero names the title.
@@ -596,7 +712,7 @@ struct PosterCard: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: width, alignment: .leading)
+        .frame(width: slotWidth, alignment: .leading)
         .frame(height: 46, alignment: .top)
         .opacity(isFocused ? 1 : 0)
         #else
@@ -610,25 +726,39 @@ struct PosterCard: View {
     /// The card grows sideways rather than in both directions: it holds the
     /// poster's height and widens to 16:9, so the shelf stays exactly as tall
     /// as it was and the neighbouring cards slide aside to make the room.
-    /// Titles whose addon sends no backdrop keep the poster and simply crop to
-    /// the wider shape rather than popping to a grey well.
+    /// A title with no backdrop anywhere stays a poster and doesn't open.
     private var artworkURL: URL? {
-        AddonClient.resolve(item.poster, relativeTo: addonBaseURL)
+        // The poster stands in until the backdrop is found, or for good when
+        // the title has none.
+        if isLandscape, let wideURL { return wideURL }
+        return plainPosterURL ?? AddonClient.resolve(item.poster, relativeTo: addonBaseURL)
     }
 
-    #if os(macOS)
-    /// The landscape art, when the addon sent any.
-    private var backdropURL: URL? {
-        guard let background = item.background?.trimmed, !background.isEmpty else { return nil }
-        return AddonClient.resolve(background, relativeTo: addonBaseURL)
+    /// A ranked card prints its own facts, so a poster that already has them
+    /// drawn in is swapped for the title's plain one.
+    private var plainPosterURL: URL? {
+        guard rank != nil, item.id.hasPrefix("tt"), !item.id.contains(":"),
+              Self.hasDrawnFacts(AddonClient.resolve(item.poster, relativeTo: addonBaseURL))
+        else { return nil }
+        return URL(string: "https://images.metahub.space/poster/medium/\(item.id)/img")
     }
-    #endif
+
+    /// BingeCat's posters have a rating drawn into the artwork, from a
+    /// different source than the catalog's, so a badge of ours on top would
+    /// show two numbers that disagree.
+    private var posterShowsRating: Bool { Self.hasDrawnFacts(artworkURL) }
+
+    private static func hasDrawnFacts(_ url: URL?) -> Bool {
+        guard let url, let host = url.host()?.lowercased() else { return false }
+        return (host == "bingecat.com" || host.hasSuffix(".bingecat.com"))
+            && url.path().contains("posterplus")
+    }
 
     private var artworkWidth: CGFloat {
         #if os(macOS)
-        isExpanded ? landscapeWidth : width
+        isExpanded ? landscapeWidth : slotWidth
         #else
-        width
+        slotWidth
         #endif
     }
 
@@ -652,7 +782,7 @@ struct PosterCard: View {
     private var poster: some View {
         #if os(macOS)
         Color.clear
-            .frame(width: width, height: height)
+            .frame(width: slotWidth, height: height)
             .contentShape(Rectangle())
             .onGeometryChange(for: CGFloat.self) {
                 $0.frame(in: .named(ShelfViewport.space)).minX
@@ -706,30 +836,41 @@ struct PosterCard: View {
         expandTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(Self.backdropPreloadDelay))
             guard !Task.isCancelled else { return }
-            isPreloadingBackdrop = true
+            let settled = ContinuousClock.now
+            let url = await SynopsisCache.shared.backdrop(for: item, addonBaseURL: addonBaseURL)
+            guard !Task.isCancelled, let url else { return }
+            backdropURL = url
 
             try? await Task.sleep(
-                for: .seconds(Self.hoverExpandDelay - Self.backdropPreloadDelay)
+                until: settled + .seconds(Self.hoverExpandDelay - Self.backdropPreloadDelay)
             )
             guard !Task.isCancelled else { return }
-            isExpanded = true
-            // Ask the cards after this one to stand aside by exactly the width
-            // this one is about to spill over them.
-            if let shelfSlot {
-                var shift: CGFloat = 0
-                if let viewport = shelfViewportWidth {
-                    // Keep the widened card inside the visible shelf: pull the
-                    // cards before it left by however much it would overflow,
-                    // but never past the shelf's leading edge.
-                    let overflow = slotMinX + landscapeWidth - (viewport - Phone.pagePadding)
-                    shift = max(min(overflow, slotMinX - Phone.pagePadding), 0)
-                }
-                shelfExpansion?.open(
-                    slot: shelfSlot,
-                    extraWidth: landscapeWidth - width,
-                    leftShift: shift
-                )
+            hasRested = true
+            openIfReady()
+        }
+    }
+
+    /// Opens the card once the pointer has rested and the backdrop is in,
+    /// whichever comes last.
+    private func openIfReady() {
+        guard hasRested, isBackdropReady, !isExpanded, !isRowScrolling else { return }
+        isExpanded = true
+        // Ask the cards after this one to stand aside by exactly the width
+        // this one is about to spill over them.
+        if let shelfSlot {
+            var shift: CGFloat = 0
+            if let viewport = shelfViewportWidth {
+                // Keep the widened card inside the visible shelf: pull the
+                // cards before it left by however much it would overflow,
+                // but never past the shelf's leading edge.
+                let overflow = slotMinX + landscapeWidth - (viewport - Phone.pagePadding)
+                shift = max(min(overflow, slotMinX - Phone.pagePadding), 0)
             }
+            shelfExpansion?.open(
+                slot: shelfSlot,
+                extraWidth: landscapeWidth - slotWidth,
+                leftShift: shift
+            )
         }
     }
 
@@ -739,10 +880,20 @@ struct PosterCard: View {
         expandTask?.cancel()
         expandTask = nil
         isExpanded = false
-        isPreloadingBackdrop = false
+        hasRested = false
+        isBackdropReady = false
+        backdropURL = nil
         if let shelfSlot { shelfExpansion?.close(slot: shelfSlot) }
     }
     #endif
+
+    private var showsRankedOverlay: Bool {
+        #if os(macOS)
+        !isExpanded
+        #else
+        true
+        #endif
+    }
 
     /// The artwork itself, at whatever width it is currently drawn.
     private var artworkPlate: some View {
@@ -757,8 +908,29 @@ struct PosterCard: View {
             RoundedRectangle(cornerRadius: Phone.posterRadius, style: .continuous)
                 .strokeBorder(.white.opacity(0.10), lineWidth: 1)
         }
+        .overlay {
+            if let rank {
+                RankedArtworkOverlay(
+                    item: completedItem ?? item,
+                    rank: rank,
+                    size: CGSize(width: slotWidth, height: height),
+                    isLandscape: isLandscape,
+                    showsFacts: !posterShowsRating
+                )
+                // An opened card gives its face to the clip and the synopsis.
+                .opacity(showsRankedOverlay ? 1 : 0)
+            }
+        }
+        .task(id: item.id) {
+            guard rank != nil else { return }
+            completedItem = await SynopsisCache.shared.completed(item, addonBaseURL: addonBaseURL)
+        }
+        .task(id: item.id) {
+            guard isLandscape else { return }
+            wideURL = await SynopsisCache.shared.backdrop(for: item, addonBaseURL: addonBaseURL)
+        }
         .overlay(alignment: .bottomTrailing) {
-            if let rating = item.imdbRating?.trimmed, !rating.isEmpty {
+            if rank == nil, !posterShowsRating, let rating = item.imdbRating?.trimmed, !rating.isEmpty {
                 HStack(spacing: 3) {
                     Image(systemName: "star.fill")
                     Text(rating)
@@ -860,7 +1032,7 @@ struct PosterCard: View {
             RemoteImage(url: artworkURL) { AnyView(fallback) }
                 .frame(width: artworkWidth, height: height)
                 .clipped()
-                .opacity(isShowingBackdrop ? 0 : 1)
+                .opacity(isExpanded ? 0 : 1)
 
             // Built only once the pointer has settled on this card. Holding a
             // second full-size image for every card in every shelf meant a fast
@@ -868,11 +1040,23 @@ struct PosterCard: View {
             // enough of them at once to stall the app. The load starts ahead of
             // the card opening, so it is still decoded by the time it is asked
             // to appear.
-            if isPreloadingBackdrop, let backdropURL {
-                RemoteImage(url: backdropURL) { AnyView(EmptyView()) }
-                    .frame(width: artworkWidth, height: height)
-                    .clipped()
-                    .opacity(isShowingBackdrop ? 1 : 0)
+            if let backdropURL {
+                AsyncImage(url: backdropURL) { phase in
+                    if let image = phase.image {
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .onAppear {
+                                isBackdropReady = true
+                                openIfReady()
+                            }
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: artworkWidth, height: height)
+                .clipped()
+                .opacity(isExpanded ? 1 : 0)
             }
         }
         .frame(width: artworkWidth, height: height)
@@ -880,12 +1064,6 @@ struct PosterCard: View {
         RemoteImage(url: artworkURL) { AnyView(fallback) }
         #endif
     }
-
-    #if os(macOS)
-    /// A title with no backdrop still widens, but keeps its poster rather than
-    /// fading to nothing.
-    private var isShowingBackdrop: Bool { isExpanded && backdropURL != nil }
-    #endif
 
     /// Addons without poster art still have to be tappable and identifiable,
     /// so the fallback carries the name rather than a broken-image well.
@@ -911,23 +1089,6 @@ struct PosterCard: View {
     }
 }
 
-/// The oversized outlined numeral in a ranked row.
-private struct RankNumeral: View {
-    let rank: Int
-    let height: CGFloat
-
-    var body: some View {
-        Text("\(rank)")
-            .font(.system(size: height * 0.62, weight: .heavy, design: .rounded))
-            // Sits at background level, the way a ranked row's numerals do
-            // everywhere else: present, but never competing with the artwork.
-            .foregroundStyle(.white.opacity(0.4))
-            .fixedSize()
-            .padding(.bottom, -height * 0.06)
-            .accessibilityHidden(true)
-    }
-}
-
 // MARK: - Rows
 
 /// A titled horizontal row of artwork.
@@ -936,7 +1097,6 @@ struct Shelf<Item: Identifiable, Card: View>: View {
     /// The addon that supplied the row, shown small and quiet — it matters
     /// when two addons publish rows with the same name.
     var subtitle: String?
-    var isRanked = false
     let items: [Item]
     @ViewBuilder var card: (Item, Int) -> Card
     var onSeeAll: (() -> Void)?
@@ -954,7 +1114,8 @@ struct Shelf<Item: Identifiable, Card: View>: View {
             header: ShelfHeader(title: title, subtitle: subtitle, onSeeAll: onSeeAll)
         ) {
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: isRanked ? 2 : Phone.posterSpacing) {
+                // Top, so a card with a shorter caption keeps its artwork in line.
+                LazyHStack(alignment: .top, spacing: Phone.posterSpacing) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { offset, item in
                         card(item, offset)
                         #if os(macOS)
@@ -1082,9 +1243,15 @@ struct ShelfHeader: View {
 // MARK: - Placeholders
 
 struct PosterPlaceholder: View {
+    var width: CGFloat = Phone.posterWidth
+    var isLandscape = false
+
     var body: some View {
         SkeletonBlock(cornerRadius: Phone.posterRadius)
-            .frame(width: Phone.posterWidth, height: Phone.posterHeight)
+            .frame(
+                width: isLandscape ? Phone.landscapeCardWidth : width,
+                height: isLandscape ? Phone.landscapeCardHeight : (width * 3 / 2).rounded()
+            )
     }
 }
 
@@ -1159,6 +1326,9 @@ struct FloatingTopBar<Trailing: View>: View {
         .padding(.horizontal, Phone.pagePadding)
         .padding(.bottom, 10)
         .padding(.top, 6)
+        #if !os(macOS)
+        // The Mac has none: its bar is the window's own floating capsule, and
+        // a frosted strip behind that cuts across the page.
         .background {
             Rectangle()
                 .fill(.ultraThinMaterial)
@@ -1170,6 +1340,7 @@ struct FloatingTopBar<Trailing: View>: View {
                 }
                 .ignoresSafeArea(edges: .top)
         }
+        #endif
     }
 }
 
@@ -1192,6 +1363,17 @@ struct ScrollProgress: ViewModifier {
 extension View {
     func trackingScrollProgress(over distance: CGFloat, into progress: Binding<Double>) -> some View {
         modifier(ScrollProgress(distance: distance, progress: progress))
+            .withoutTopBarBlur()
+    }
+
+    /// macOS frosts whatever scrolls under the window's toolbar by itself.
+    @ViewBuilder
+    func withoutTopBarBlur() -> some View {
+        #if os(macOS)
+        scrollEdgeEffectHidden(true, for: .top)
+        #else
+        self
+        #endif
     }
 }
 #endif

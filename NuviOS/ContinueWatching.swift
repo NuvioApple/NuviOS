@@ -24,6 +24,9 @@ struct ContinueWatchingItem: Identifiable, Equatable {
         return "S\(season) E\(episode)"
     }
 
+    /// Nothing of this episode has been watched: the one before it was finished.
+    var isNextUp: Bool { progress.position == 0 }
+
     /// `24m left` — what a viewer actually wants to know before committing.
     var remainingLabel: String? {
         let remaining = progress.durationSeconds - progress.positionSeconds
@@ -70,11 +73,18 @@ enum ContinueWatchingLoader {
             // to profile 1, which is right for *addons* and wrong for watch
             // history. Sharing a source list is not sharing a place in a film,
             // and using it here is what let one profile see another's shelf.
-            entries = (try? await WatchProgressDirectory.inProgress(
+            let rows = try? await WatchProgressDirectory.load(
                 configuration: configuration,
                 accessToken: token,
                 profileID: profile.index
-            )) ?? []
+            )
+            entries = rows?.inProgress ?? []
+            PlaybackProgress.adoptFinished(Dictionary(
+                (rows?.finished ?? []).map {
+                    ($0.resumeKey, Date(timeIntervalSince1970: Double($0.lastWatched) / 1000))
+                },
+                uniquingKeysWith: max
+            ))
 
             // The position the backend holds is the truth about where this
             // account got to; the player reads its resume point locally, so the
@@ -94,13 +104,16 @@ enum ContinueWatchingLoader {
         // Then whatever this device watched by itself. A guest has no account
         // rows at all, and a signed-in viewer whose progress lives in Trakt or
         // Simkl rather than the backend has none either — but both have this.
-        entries = merged(entries, with: localEntries())
+        // A show whose last episode was finished stays, for its next one.
+        entries = merged(entries, with: localEntries() + finishedEpisodes())
         guard !entries.isEmpty else { return [] }
 
-        return await resolve(
-            entries: Array(entries.prefix(maxItems)),
+        // A few spare: a show with no further episode out drops off once its
+        // episodes are known.
+        return Array(await resolve(
+            entries: Array(entries.prefix(maxItems * 2)),
             addonURLs: addonURLs
-        )
+        ).prefix(maxItems))
     }
 
     /// Takes a title off the shelf for this profile: every resume point on this
@@ -135,6 +148,31 @@ enum ContinueWatchingLoader {
             built.lastWatched = Int64(entry.updated.timeIntervalSince1970 * 1000)
             return built
         }
+    }
+
+    /// The last episode finished of each show, standing in for the one after it
+    /// until the show's episodes are looked up. No duration marks it as such.
+    private static func finishedEpisodes() -> [WatchProgressEntry] {
+        let dismissed = PlaybackProgress.dismissed()
+        return PlaybackProgress.finished().compactMap { key, date in
+            guard var built = WatchProgressSync.entry(resumeKey: key, seconds: 0, duration: 0),
+                  built.season != nil, date > (dismissed[built.contentID] ?? .distantPast) else { return nil }
+            built.lastWatched = Int64(date.timeIntervalSince1970 * 1000)
+            return built
+        }
+    }
+
+    /// The row for the episode a show carries on with.
+    private static func nextUp(after finished: WatchProgressEntry, in detail: MetaDetail) -> WatchProgressEntry? {
+        guard let next = PlaybackProgress.upNext(type: finished.contentType, seasons: detail.seasons)?.episode else { return nil }
+        let key = "\(finished.contentType)|\(next.id)"
+        let partial = PlaybackProgress.inProgress().first { $0.key == key }?.entry
+        return WatchProgressEntry(
+            contentID: finished.contentID, contentType: finished.contentType, videoID: next.id,
+            season: next.season, episode: next.episode,
+            position: Int64((partial?.seconds ?? 0) * 1000), duration: Int64((partial?.duration ?? 0) * 1000),
+            lastWatched: finished.lastWatched
+        )
     }
 
     /// Folds two lists into one, newest write per title winning.
@@ -184,6 +222,14 @@ enum ContinueWatchingLoader {
                 type: entry.contentType,
                 id: entry.contentID
             ) else { continue }
+
+            var entry = entry
+            if entry.duration == 0 {
+                // An addon that knows the title but not its episodes can't say.
+                guard !detail.seasons.isEmpty else { continue }
+                guard let next = nextUp(after: entry, in: detail) else { return nil }
+                entry = next
+            }
 
             let item = MetaItem(
                 id: entry.contentID,
@@ -304,7 +350,7 @@ struct ContinueWatchingCard: View {
             playGlyph
 
             VStack(alignment: .leading, spacing: 6) {
-                if let remaining = item.remainingLabel {
+                if let remaining = item.isNextUp ? "Next Episode" : item.remainingLabel {
                     Text(remaining)
                         .font(.system(size: max(9, (width * 0.062).rounded()), weight: .bold))
                         .foregroundStyle(.white.opacity(0.92))
@@ -314,8 +360,10 @@ struct ContinueWatchingCard: View {
                         .background(Capsule().stroke(.white.opacity(0.14), lineWidth: 0.5))
                 }
 
-                ProgressBar(fraction: item.progress.fraction, tint: palette.accent)
-                    .frame(height: 3)
+                if !item.isNextUp {
+                    ProgressBar(fraction: item.progress.fraction, tint: palette.accent)
+                        .frame(height: 3)
+                }
             }
             .padding(.horizontal, 9)
             .padding(.bottom, 9)
@@ -384,7 +432,7 @@ struct ContinueWatchingCard: View {
     }
 
     private var accessibilityLabel: String {
-        [item.item.name, item.episodeLabel, item.remainingLabel]
+        [item.item.name, item.episodeLabel, item.isNextUp ? "Next Episode" : item.remainingLabel]
             .compactMap { $0 }
             .joined(separator: ", ")
     }

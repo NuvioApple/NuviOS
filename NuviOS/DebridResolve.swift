@@ -13,7 +13,7 @@ import Foundation
 // The second shape is the one that can't go stale. A resolve mints a fresh
 // address on every call, so an expired link stops being something to recover
 // from and becomes something that cannot happen. This file models the block;
-// `RealDebridResolver` and `TorboxResolver` do the asking.
+// `RealDebridResolver` does the asking.
 
 /// The addon's instructions for minting a playable address.
 ///
@@ -22,7 +22,7 @@ import Foundation
 struct StreamClientResolve: Decodable, Equatable, Sendable {
     /// `debrid` for the resolve this file performs.
     var type: String?
-    /// Which service to ask — `realdebrid` or `torbox`.
+    /// Which service to ask — `realdebrid`.
     var service: String?
     var infoHash: String?
     var magnetUri: String?
@@ -48,12 +48,6 @@ struct StreamClientResolve: Decodable, Equatable, Sendable {
         type?.lowercased() == "debrid" && debridService != nil && isCached == true
     }
 
-    /// An uncached Torbox torrent the viewer may choose to add to their own
-    /// account. Never done automatically — see `TorboxResolver.queue`.
-    var canQueueUncached: Bool {
-        type?.lowercased() == "debrid" && debridService == .torbox && isCached != true && magnet != nil
-    }
-
     /// The magnet to hand the service, built from the hash when the addon
     /// didn't spell one out.
     var magnet: String? {
@@ -72,12 +66,10 @@ struct StreamClientResolve: Decodable, Equatable, Sendable {
 /// own spelling, matching the Android client's `DebridProviders`.
 enum DebridService: String, CaseIterable, Sendable {
     case realDebrid = "realdebrid"
-    case torbox
 
     var displayName: String {
         switch self {
         case .realDebrid: "Real-Debrid"
-        case .torbox: "Torbox"
         }
     }
 
@@ -113,7 +105,7 @@ struct DebridFile: Sendable {
     let id: Int?
     let name: String
     let bytes: Int64
-    /// Torbox says so outright; Real-Debrid leaves it to the extension.
+    /// Real-Debrid leaves it to the extension.
     let isVideo: Bool?
 }
 

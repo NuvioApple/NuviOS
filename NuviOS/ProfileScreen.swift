@@ -61,6 +61,7 @@ struct ProfileScreen: View {
                         tvTrailers
                         #endif
                         preRoll
+                        imports
                         account
                         server
                         #if os(iOS) || os(macOS)
@@ -460,6 +461,8 @@ struct ProfileScreen: View {
     private var preRoll: some View {
         Section(title: "Before the movie") {
             VStack(alignment: .leading, spacing: 12) {
+                Toggle("Play the NuviOS intro before movies and shows", isOn: $preRollSettings.nuviosIntroEnabled)
+                    .tint(theme.palette.accent)
                 Toggle("Play trailers before movies", isOn: $preRollSettings.trailersEnabled)
                     .tint(theme.palette.accent)
                 if preRollSettings.trailersEnabled {
@@ -569,6 +572,16 @@ struct ProfileScreen: View {
                         .tint(theme.palette.accent)
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: Imports
+
+    private var imports: some View {
+        Section(title: "Import a link") {
+            ImportedLinksControls(profileID: profiles.current.effectiveAddonProfileID) {
+                applyDashboardChanges()
             }
         }
     }

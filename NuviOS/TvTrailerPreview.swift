@@ -67,6 +67,9 @@ struct FocusTrailerPreview: View {
     @EnvironmentObject private var tmdb: TmdbSettings
     @State private var player: AVPlayer?
     @State private var isShowing = false
+    /// The layer has a frame to draw. Not enough to show it: the first frame
+    /// is often black, and the stream can run dry right on it.
+    @State private var hasFrame = false
     @State private var endObserver: NSObjectProtocol?
     @State private var stallObserver: NSObjectProtocol?
 
@@ -84,10 +87,7 @@ struct FocusTrailerPreview: View {
     var body: some View {
         ZStack {
             if let player {
-                PreviewSurface(player: player) {
-                    withAnimation(.easeInOut(duration: 0.35)) { isShowing = true }
-                    onPlayingChange(true)
-                }
+                PreviewSurface(player: player) { hasFrame = true }
                 .opacity(isShowing ? 1 : 0)
             }
         }
@@ -154,8 +154,39 @@ struct FocusTrailerPreview: View {
             onFinish()
         } }
 
+        hasFrame = false
         player = next
         next.play()
+        await watch(next)
+    }
+
+    /// Brings the trailer up once it is really moving, and keeps it moving. A
+    /// player told not to wait stops without a word when it starts on an empty
+    /// buffer, which left a black picture on stage for good.
+    private func watch(_ playing: AVPlayer) async {
+        var last = 0.0
+        var stuck = 0
+        while !Task.isCancelled, player === playing {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, player === playing else { return }
+            let now = playing.currentTime().seconds
+            if now > last + 0.01 {
+                last = now
+                stuck = 0
+                if !isShowing, hasFrame, now > 0.2 {
+                    withAnimation(.easeInOut(duration: 0.35)) { isShowing = true }
+                    onPlayingChange(true)
+                }
+                continue
+            }
+            stuck += 1
+            if stuck % 10 == 0 {
+                playing.automaticallyWaitsToMinimizeStalling = true
+                playing.play()
+            }
+            // Ten seconds without moving: back to the artwork.
+            if stuck >= 50 { stop(); return }
+        }
     }
 
     private func stop() {
@@ -169,6 +200,7 @@ struct FocusTrailerPreview: View {
         }
         player?.pause()
         player = nil
+        hasFrame = false
         if isShowing {
             withAnimation(.easeInOut(duration: 0.25)) { isShowing = false }
             onPlayingChange(false)

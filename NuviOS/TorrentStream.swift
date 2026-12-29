@@ -16,6 +16,25 @@ nonisolated final class TorrentPlayback: @unchecked Sendable {
     private let lock = NSLock()
     private var active: (torrent: NVTorrent, server: TorrentStreamServer)?
 
+    /// Downloads left behind when the app was quit mid-film are removed.
+    private init() {
+        let temporary = FileManager.default.temporaryDirectory
+        let left = ((try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? [])
+            .filter { $0.hasPrefix("NuviOS-torrent-") }
+        guard !left.isEmpty else { return }
+        Self.closing.async {
+            for name in left { try? FileManager.default.removeItem(at: temporary.appendingPathComponent(name)) }
+        }
+    }
+
+    /// Closing a session tells every tracker goodbye and deletes the download,
+    /// which can take seconds, so it never happens on the caller's thread.
+    private static let closing = DispatchQueue(label: "nuvios.torrent.closing", qos: .utility)
+
+    private static func close(_ torrent: NVTorrent) {
+        closing.async { torrent.stop() }
+    }
+
     /// Whatever is playing is stopped when the next thing starts.
     func stop() {
         lock.lock()
@@ -24,15 +43,7 @@ nonisolated final class TorrentPlayback: @unchecked Sendable {
         playerBuffer = nil
         lock.unlock()
         current?.server.stop()
-        current?.torrent.stop()
-    }
-
-    /// Bytes per second the playing torrent is receiving, or nil when none is open.
-    var downloadRate: Double? {
-        lock.lock()
-        let current = active
-        lock.unlock()
-        return current?.torrent.downloadRate
+        if let current { Self.close(current.torrent) }
     }
 
     /// Nil until the player has reported on this stream; a bar drawn before
@@ -47,25 +58,13 @@ nonisolated final class TorrentPlayback: @unchecked Sendable {
         lock.unlock()
     }
 
-    struct Stats: Sendable {
-        var peers: Int
-        var seeds: Int
-        var speed: String
-        /// What the player has buffered, 0…1.
-        var buffered: Double?
-    }
-
-    /// How the download is going, for the player's buffering badge. Nil when
-    /// no torrent is open. Also written to the log, so a slow start can be read afterwards.
-    var stats: Stats? {
-        lock.lock()
-        let current = active
-        let buffer = playerBuffer
-        lock.unlock()
-        guard let torrent = current?.torrent else { return nil }
-        let speed = ByteCountFormatter.string(fromByteCount: Int64(torrent.downloadRate), countStyle: .file) + "/s"
-        print("[torrent] peers \(torrent.peers) seeds \(torrent.seeds) rate \(speed) player buffer \(buffer.map { "\(Int($0))%" } ?? "n/a")")
-        return Stats(peers: torrent.peers, seeds: torrent.seeds, speed: speed, buffered: buffer.map { Double($0) / 100 })
+    /// What the player has buffered, 0…1. Nil when no torrent is playing or
+    /// nothing has been reported. Never asks the torrent itself: that waits on
+    /// its network thread, and this is read while drawing.
+    var buffered: Double? {
+        lock.lock(); defer { lock.unlock() }
+        guard active != nil else { return nil }
+        return playerBuffer.map { Double($0) / 100 }
     }
 
     private func adopt(_ torrent: NVTorrent, _ server: TorrentStreamServer) {
@@ -75,7 +74,7 @@ nonisolated final class TorrentPlayback: @unchecked Sendable {
         playerBuffer = nil
         lock.unlock()
         previous?.server.stop()
-        previous?.torrent.stop()
+        if let previous { Self.close(previous.torrent) }
     }
 
     enum TorrentError: LocalizedError {
@@ -141,6 +140,11 @@ nonisolated final class TorrentPlayback: @unchecked Sendable {
     /// Connects to the swarm, picks the file, buffers its start, and returns
     /// the address that plays it. `status` is told what is happening, for the
     /// loading screen.
+    ///
+    /// `@concurrent` because reading blocks its thread until the bytes arrive.
+    /// Without it this runs on the caller's thread, which is the main one, and
+    /// the whole app stops answering until the torrent does.
+    @concurrent
     func open(
         magnet: String,
         fileIndex: Int?,
@@ -152,7 +156,7 @@ nonisolated final class TorrentPlayback: @unchecked Sendable {
             .appendingPathComponent("NuviOS-torrent-\(UUID().uuidString)", isDirectory: true)
         let torrent = NVTorrent(directory: directory)
         guard torrent.addMagnet(magnet) else {
-            torrent.stop()
+            Self.close(torrent)
             throw TorrentError.badMagnet
         }
 
@@ -207,7 +211,7 @@ nonisolated final class TorrentPlayback: @unchecked Sendable {
             adopt(torrent, server)
             return (url, (chosen.name as NSString).lastPathComponent)
         } catch {
-            torrent.stop()
+            Self.close(torrent)
             throw error
         }
     }
@@ -350,11 +354,19 @@ nonisolated final class TorrentStreamServer: @unchecked Sendable {
 
         // The body: waits on the torrent for each slice, one send at a time so
         // a slow player holds the download back rather than filling memory.
+        //
+        // A jump closes this connection and opens another. The body would only
+        // find that out by sending, which it can't while it waits for bytes
+        // nobody wants any more, so the close is listened for instead.
+        let reader = torrent.beginReader(at: start)
+        defer { torrent.endReader(reader) }
+        watchForClose(connection) { [torrent] in torrent.endReader(reader) }
+
         var offset = start
         let chunk = 256 * 1024
         while offset <= end, !isStopped {
             let want = Int(min(Int64(chunk), end - offset + 1))
-            guard let data = torrent.readOffset(offset, length: want, timeout: 120), !data.isEmpty else { break }
+            guard let data = torrent.readOffset(offset, length: want, timeout: 120, reader: reader), !data.isEmpty else { break }
             let sent = DispatchSemaphore(value: 0)
             var failed = false
             connection.send(content: data, completion: .contentProcessed { error in
@@ -366,6 +378,14 @@ nonisolated final class TorrentStreamServer: @unchecked Sendable {
             offset += Int64(data.count)
         }
         connection.cancel()
+    }
+
+    /// Calls `closed` once, when the player hangs up.
+    private func watchForClose(_ connection: NWConnection, closed: @escaping @Sendable () -> Void) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] _, _, isComplete, error in
+            guard let self, !isComplete, error == nil else { return closed() }
+            self.watchForClose(connection, closed: closed)
+        }
     }
 
     private func sendHead(_ connection: NWConnection, status: String, headers: [String: String], finish: Bool) {

@@ -93,11 +93,11 @@ struct RootView: View {
                         .measuringContentViewport()
                 }
 
-                // Live channels, Apple TV only for now: a bundled list of free
+                // Live channels, on the TV and the Mac: a bundled list of free
                 // streams that need no account, server or addon.
-                #if os(tvOS)
+                #if os(tvOS) || os(macOS)
                 Tab("Live", systemImage: "dot.radiowaves.left.and.right", value: RootTab.live) {
-                    LiveTVScreen()
+                    LiveTVScreen(model: model)
                         .measuringContentViewport()
                 }
                 #endif

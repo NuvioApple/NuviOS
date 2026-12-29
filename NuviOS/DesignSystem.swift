@@ -427,8 +427,26 @@ struct NuvioButtonStyle: ButtonStyle {
     var icon: String?
     var fullWidth = false
     var compact = false
+    /// Set in a row that slides one highlight behind its buttons: whether it is
+    /// behind this one. The button then leaves its own out.
+    var sharedHighlight: Bool?
 
     func makeBody(configuration: Configuration) -> some View {
+        if let isOpen = sharedHighlight {
+            configuration.label
+                .font(.system(size: compact ? 17 : 24, weight: .semibold))
+                .foregroundStyle(isOpen ? .black : .white)
+                .padding(.horizontal, compact ? 20 : 34)
+                .padding(.vertical, compact ? 10 : 18)
+                .modifier(RestingSurface(kind: kind, isHidden: isOpen, palette: palette))
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        } else {
+            ownHighlight(configuration)
+        }
+    }
+
+    private func ownHighlight(_ configuration: Configuration) -> some View {
         FocusReader { isFocused in
             let active = isFocused || configuration.isPressed
 
@@ -471,6 +489,88 @@ struct NuvioButtonStyle: ButtonStyle {
         }
     }
 
+}
+
+/// An action that is a round icon until it is open, then shows its word beside
+/// the icon. A row of them fits on one line, and still says what the one the
+/// viewer is on does.
+///
+/// The open button draws no surface: the row slides one highlight from button
+/// to button behind them, and drives the opening, so it all moves as one.
+struct NuvioExpandingButtonStyle: ButtonStyle {
+    @Environment(\.palette) private var palette
+    @Environment(\.isEnabled) private var isEnabled
+
+    var kind: NuvioButtonStyle.Kind = .glass
+    let icon: String
+    let isOpen: Bool
+    var compact = false
+
+    /// As tall as a `NuvioButtonStyle` of the same size.
+    private var side: CGFloat { compact ? 42 : 65 }
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: isOpen ? 10 : 0) {
+            Image(systemName: icon)
+                .font(.system(size: compact ? 15 : 22, weight: .bold))
+                .contentTransition(.symbolEffect(.replace))
+            if isOpen {
+                configuration.label
+                    .font(.system(size: compact ? 17 : 24, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .transition(.blurReplace)
+            }
+        }
+        // Ahead of the glide, so nothing is white on the white highlight.
+        .animation(.easeOut(duration: 0.1)) {
+            $0.foregroundStyle(isOpen ? (kind == .prominent ? palette.onAccent : .black) : .white)
+        }
+        .padding(.horizontal, isOpen ? (compact ? 20 : 30) : 0)
+        .frame(minWidth: side, minHeight: side, maxHeight: side)
+        .modifier(RestingSurface(kind: kind, isHidden: isOpen, palette: palette))
+        .contentShape(.capsule)
+        .scaleEffect(configuration.isPressed ? 0.95 : 1)
+        .opacity(isEnabled ? 1 : 0.4)
+        .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// A button's glass while the row's shared highlight is elsewhere.
+private struct RestingSurface: ViewModifier {
+    let kind: NuvioButtonStyle.Kind
+    let isHidden: Bool
+    let palette: NuvioPalette
+
+    func body(content: Content) -> some View {
+        content.background {
+            Color.clear
+                .modifier(Surface(kind: kind, active: false, palette: palette))
+                .overlay { Capsule(style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 1) }
+                .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+                .opacity(isHidden ? 0 : 1)
+        }
+    }
+}
+
+/// The one highlight a row of actions shares.
+struct NuvioRowHighlight: View {
+    @Environment(\.palette) private var palette
+    let isProminent: Bool
+
+    var body: some View {
+        Capsule(style: .continuous)
+            .fill(.white)
+            .overlay {
+                Capsule(style: .continuous)
+                    .fill(palette.accentBrush)
+                    .opacity(isProminent ? 1 : 0)
+            }
+            .overlay { Capsule(style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 2) }
+            .shadow(color: .black.opacity(0.4), radius: 14, y: 7)
+            // A little proud of the button it sits behind.
+            .padding(-3)
+    }
 }
 
 /// The material behind a `NuvioButtonStyle`.
@@ -566,9 +666,24 @@ struct RemoteImage<Fallback: View>: View {
     var contentMode: ContentMode = .fill
     @ViewBuilder var fallback: () -> Fallback
 
-    @State private var loaded = false
+    /// Loads that have failed for this address so far.
+    @State private var failures = 0
+    private static var retries: Int { 2 }
 
     var body: some View {
+        Group {
+            if let url {
+                remote(url)
+            } else {
+                // `AsyncImage` calls no address at all "still loading", and
+                // would stay blank for good.
+                fallback()
+            }
+        }
+        .onChange(of: url) { failures = 0 }
+    }
+
+    private func remote(_ url: URL) -> some View {
         AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.35))) { phase in
             switch phase {
             case .success(let image):
@@ -577,15 +692,29 @@ struct RemoteImage<Fallback: View>: View {
                     .aspectRatio(contentMode: contentMode)
                     .transition(.opacity)
             case .empty:
-                ZStack {
-                    Color.white.opacity(0.05)
-                    if url != nil { SkeletonBlock(cornerRadius: 0) }
-                }
+                loading
             case .failure:
-                fallback()
+                if failures < Self.retries {
+                    // A card scrolled past mid-load reports a failure too, and
+                    // `AsyncImage` never tries again by itself.
+                    loading.task {
+                        try? await Task.sleep(for: .seconds(failures == 0 ? 0.5 : 2))
+                        if !Task.isCancelled { failures += 1 }
+                    }
+                } else {
+                    fallback()
+                }
             @unknown default:
                 fallback()
             }
+        }
+        .id(failures)
+    }
+
+    private var loading: some View {
+        ZStack {
+            Color.white.opacity(0.05)
+            SkeletonBlock(cornerRadius: 0)
         }
     }
 }

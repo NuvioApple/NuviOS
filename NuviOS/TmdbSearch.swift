@@ -75,6 +75,43 @@ actor TmdbSearch {
         return candidates.indices.compactMap { resolved[$0] }
     }
 
+    /// People whose name is what was typed, with what they are known for in
+    /// place of a character. The last word may be unfinished, unless
+    /// `wholeWords`: "Heat" is a film, not everyone called Heather.
+    func people(for query: String, wholeWords: Bool, key: String) async -> [CastMember] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2, !key.isEmpty,
+              let json = await get("/search/person", query: ["query": trimmed, "include_adult": "false"], key: key),
+              let results = json["results"] as? [[String: Any]] else { return [] }
+        // Those whose page would have something on it.
+        let roles = ["Acting": "Actor", "Directing": "Director", "Writing": "Writer", "Production": "Producer"]
+        let wanted = Self.words(trimmed)
+
+        let found = results.compactMap { person -> CastMember? in
+            guard let id = person["id"] as? Int,
+                  let name = person["name"] as? String,
+                  let photo = person["profile_path"] as? String,
+                  let role = roles[(person["known_for_department"] as? String) ?? ""] else { return nil }
+            let own = Self.words(name)
+            let isMatch = wanted.enumerated().allSatisfy { index, word in
+                own.contains(word)
+                    || (!wholeWords && index == wanted.count - 1 && own.contains { $0.hasPrefix(word) })
+            }
+            guard !wanted.isEmpty, isMatch else { return nil }
+            return CastMember(
+                id: id, name: name, character: role,
+                profileURL: URL(string: "https://image.tmdb.org/t/p/w300" + photo)
+            )
+        }
+        return Array(found.prefix(12))
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
     // MARK: TMDB calls
 
     private func multi(_ query: String, key: String) async -> [TmdbHit] {
@@ -101,7 +138,55 @@ actor TmdbSearch {
             .map { $0 }
     }
 
-    private func metaItem(for hit: TmdbHit, key: String) async -> MetaItem? {
+    /// Everything a person has acted in, directed or written, newest first.
+    /// Chat shows, news and appearances as themselves are left out. What they
+    /// produced only counts for someone who does nothing else.
+    func filmography(of member: CastMember, key: String) async -> [TmdbHit] {
+        guard !key.isEmpty else { return [] }
+        var personID = member.id
+        // Cast that came from an addon is a bare name with no TMDB id.
+        if personID <= 0 {
+            guard let person = await multi(member.name, key: key)
+                .first(where: { $0.kind == .person && Self.matches($0.name, member.name) }) else { return [] }
+            personID = person.tmdbID
+        }
+        guard let json = await get("/person/\(personID)/combined_credits", query: [:], key: key) else { return [] }
+        func isTalk(_ entry: [String: Any]) -> Bool {
+            let genres = (entry["genre_ids"] as? [Int]) ?? []
+            return genres.contains(10767) || genres.contains(10763)
+        }
+        var roles = ((json["cast"] as? [[String: Any]]) ?? []).filter { role in
+            let character = ((role["character"] as? String) ?? "").lowercased()
+            return !isTalk(role)
+                && !["self", "himself", "herself", "themselves"].contains { character.hasPrefix($0) }
+        }
+        let crew = ((json["crew"] as? [[String: Any]]) ?? []).filter { !isTalk($0) }
+        func made(by jobs: Set<String>) -> [[String: Any]] {
+            crew.filter { jobs.contains(($0["job"] as? String) ?? "") }
+        }
+        roles += made(by: ["Director", "Creator", "Writer", "Screenplay"])
+        if roles.isEmpty { roles = made(by: ["Producer", "Executive Producer"]) }
+        var seen = Set<String>()
+        return roles
+            .compactMap { hit(from: $0) }
+            .filter { $0.kind != .person && ($0.poster != nil || $0.year != nil) && seen.insert($0.id).inserted }
+            .sorted { ($0.year ?? "") > ($1.year ?? "") }
+    }
+
+    /// The titles among `works` that can be opened: the addons are asked by
+    /// IMDb id, and not everything on TMDB has one. The ids are kept, so
+    /// opening one afterwards is immediate.
+    func openable(_ works: [TmdbHit], key: String) async -> [TmdbHit] {
+        await withTaskGroup(of: Void.self) { group in
+            for (index, work) in works.enumerated() {
+                if index >= 12 { await group.next() }
+                group.addTask { _ = await self.imdbID(for: work, key: key) }
+            }
+        }
+        return works.filter { imdbCache[$0.id] != "" }
+    }
+
+    func metaItem(for hit: TmdbHit, key: String) async -> MetaItem? {
         guard let imdb = await imdbID(for: hit, key: key) else { return nil }
         return MetaItem(
             id: imdb,
@@ -119,7 +204,9 @@ actor TmdbSearch {
         let cacheKey = hit.id
         if let cached = imdbCache[cacheKey] { return cached.isEmpty ? nil : cached }
         let path = "/\(hit.kind == .tv ? "tv" : "movie")/\(hit.tmdbID)/external_ids"
-        let value = (await get(path, query: [:], key: key))?["imdb_id"] as? String ?? ""
+        // No answer is not the same as "has none": only the latter is kept.
+        guard let json = await get(path, query: [:], key: key) else { return nil }
+        let value = json["imdb_id"] as? String ?? ""
         imdbCache[cacheKey] = value
         return value.isEmpty ? nil : value
     }

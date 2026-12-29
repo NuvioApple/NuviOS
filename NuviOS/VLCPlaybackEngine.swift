@@ -16,22 +16,47 @@ final class VLCPlaybackEngine: NSObject, PlaybackEngine {
 
     weak var delegate: PlaybackEngineDelegate?
 
+    #if os(macOS)
+    /// VLCKit's own macOS defaults, with one change: the video output. Its
+    /// default, `macosx`, draws through OpenGL on libvlc's thread and aborts
+    /// the whole app when a frame arrives before AppKit has finished setting
+    /// the view up, which a busy main thread is enough to cause. The sample
+    /// buffer output hands frames to the system instead.
+    ///
+    /// Passing any options replaces the defaults, so all of them are here.
+    private let player = VLCMediaPlayer(options: [
+        "--play-and-pause",
+        "--no-color",
+        "--no-video-title-show",
+        "--verbose=4",
+        "--no-sout-keep",
+        "--vout=samplebufferdisplay",
+        "--text-renderer=freetype",
+        "--extraintf=macosx_dialog_provider",
+        "--audio-resampler=soxr",
+    ])
+    #else
     private let player = VLCMediaPlayer()
+    #endif
     private weak var surface: PlatformView?
     /// `start-time` is a request rather than a guarantee: a server that refuses
     /// ranged reads opens at zero regardless. Held until the first picture, and
     /// then seeked the old way if it didn't take.
     private var resumeTargetInFlight: Double?
     private var reportedLength: Double?
+    /// What was last asked for. libvlc acts on a pause only once it has
+    /// finished buffering, and ignores a play that comes before then, so the
+    /// pause under the intro could land after the intro was over and leave the
+    /// film stopped for good.
+    private var wantsPlaying = false
 
     // MARK: Lifecycle
 
     func attach(to view: PlatformView) {
         #if os(macOS)
-        // libvlc's macOS OpenGL view asserts (and aborts the app) if it is
-        // ever asked to draw at 0×0 — which the player surface briefly is
-        // during layout, window resizes and full-screen transitions. So VLC
-        // draws into its own host view that tracks the surface but never
+        // The player surface is briefly 0×0 during layout, window resizes and
+        // full-screen transitions, which libvlc's OpenGL output aborted on.
+        // VLC draws into its own host view that tracks the surface but never
         // shrinks below a single pixel.
         if surface?.superview !== view {
             surface?.removeFromSuperview()
@@ -72,19 +97,23 @@ final class VLCPlaybackEngine: NSObject, PlaybackEngine {
         // Resuming used to be a second act: open at zero, fill the cache from
         // the top of the file, report a length, then seek — which threw that
         // cache away and fetched the same file twice to watch it once.
-        if let startAt {
-            media?.addOption(":start-time=\(Int(startAt))")
-            resumeTargetInFlight = startAt
-        }
+        //
+        // Not with `:start-time`: libvlc then counts from that point as if the
+        // file began there, so the length came up short, every seek landed
+        // that much too far in, and nothing before it could be reached.
+        resumeTargetInFlight = startAt
 
         reportedLength = nil
         player.media = media
         player.delegate = self
         if let surface { player.drawable = surface }
-        player.play()
+        play()
+        // Taken up as the file opens, ahead of the first read of the picture.
+        if let startAt { player.time = VLCTime(int: Int32(startAt * 1000)) }
     }
 
     func halt() {
+        wantsPlaying = false
         player.stop()
         resumeTargetInFlight = nil
         reportedLength = nil
@@ -113,12 +142,24 @@ final class VLCPlaybackEngine: NSObject, PlaybackEngine {
 
     var isSeekable: Bool { player.isSeekable }
 
-    func play() { player.play() }
-    func pause() { player.pause() }
+    func play() {
+        wantsPlaying = true
+        player.play()
+    }
+
+    func pause() {
+        wantsPlaying = false
+        player.pause()
+    }
 
     func seek(toSeconds seconds: Double) {
         guard let duration, duration > 0 else { return }
         player.position = Double(Float(max(0, min(1, seconds / duration))))
+    }
+
+    var pictureSize: CGSize? {
+        let size = player.videoSize
+        return size.width > 0 ? size : nil
     }
 
     func setRate(_ rate: Float) { player.rate = rate }
@@ -247,7 +288,8 @@ extension VLCPlaybackEngine: VLCMediaPlayerDelegate {
                 delegate?.engine(self, isBuffering: false)
                 delegate?.engineDidStartPlaying(self)
             case .paused:
-                delegate?.engineDidPause(self)
+                // A pause that has since been taken back.
+                if wantsPlaying { player.play() } else { delegate?.engineDidPause(self) }
             case .stopped:
                 // libvlc reports a finished file and a closed one the same way;
                 // a position at the end is what tells them apart.

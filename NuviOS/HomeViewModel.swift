@@ -15,11 +15,25 @@ struct CatalogRow: Identifiable, Equatable {
     let addonBaseURL: String
     let type: String
     let catalogID: String
+    /// Already in one of the user's collections, so Home, which shows the
+    /// collections, doesn't repeat it. The Movies and Series tabs still do.
+    var isInCollection = false
     var content: Content = .loading
 
     var items: [MetaItem] {
         if case .loaded(let items) = content { return items }
         return []
+    }
+
+    /// Rows an addon picked for this viewer, told by the names they go by.
+    /// Home puts them ahead of everything but Continue Watching.
+    enum Personal: Equatable { case recommendations, becauseYouWatched }
+
+    var personal: Personal? {
+        let lowered = title.lowercased()
+        if lowered.contains("because you watched") { return .becauseYouWatched }
+        if lowered.contains("recommend") || lowered.contains("for you") { return .recommendations }
+        return nil
     }
 
     /// A row nobody can act on — loaded but empty — is worth hiding.
@@ -32,10 +46,23 @@ struct CatalogRow: Identifiable, Equatable {
 /// A title promoted into the hero carousel, tagged with the addon it came
 /// from so its detail can still be fetched.
 struct HeroItem: Identifiable, Equatable {
+    /// Why a title is in the carousel.
+    enum Reason: Equatable { case recommended, new }
+
     let item: MetaItem
     let addonBaseURL: String
+    var reason: Reason?
 
     var id: String { "\(addonBaseURL)|\(item.type)|\(item.id)" }
+
+    /// What its tag says. Titles that only fill an empty place have none.
+    var tag: String? {
+        switch reason {
+        case .recommended: "Recommended for You"
+        case .new: item.type.lowercased() == "movie" ? "New Movie" : "New Series"
+        case nil: nil
+        }
+    }
 }
 
 /// One catalog that can answer a search query, kept aside at load time so the
@@ -55,13 +82,20 @@ final class HomeViewModel: ObservableObject {
     /// addon the user has installed.
     private static let maxRows = 24
 
-    /// How many titles the hero carousel rotates through.
-    private static let maxHeroItems = 7
+    /// The same limit for catalogs that are also in a collection. Counted
+    /// apart, so they don't use up the places of rows Home can show.
+    private static let maxCollectionRows = 12
+
+    /// The hero carousel: the viewer's top recommendations, then the newest
+    /// titles out.
+    private static let heroRecommendations = 5
+    private static let heroNewest = 5
+    private static let maxHeroItems = heroRecommendations + heroNewest
 
     @Published private(set) var rows: [CatalogRow] = []
     @Published private(set) var heroItems: [HeroItem] = []
-    /// What the catalogs would put in the hero; only used while nothing on
-    /// Continue Watching qualifies.
+    /// What the catalogs would put in the hero; only used to fill places the
+    /// recommendations and new titles leave empty.
     private var catalogHeroItems: [HeroItem] = []
     private var heroJob: Task<Void, Never>?
     @Published private(set) var isLoading = false
@@ -174,7 +208,11 @@ final class HomeViewModel: ObservableObject {
 
         loadedProfileID = profile.effectiveAddonProfileID
         loadedProfileIndex = profile.index
-        let addonURLs = await resolveAddonURLs(session: session, profile: profile)
+        await ImportedLinks.installHostedAddons(profileID: profile.effectiveAddonProfileID)
+        let addonURLs = ImportedLinks.merging(
+            into: await resolveAddonURLs(session: session, profile: profile),
+            profileID: profile.effectiveAddonProfileID
+        )
         loadedAddonURLs = addonURLs
         let manifests = await manifests(for: addonURLs)
 
@@ -188,7 +226,7 @@ final class HomeViewModel: ObservableObject {
         searchSources = Self.buildSearchSources(from: manifests)
         loadContinueWatching(session: session, profile: profile, addonURLs: addonURLs)
         await loadCollections(session: session, profile: profile)
-        rows = Self.buildRows(from: manifests)
+        rows = Self.buildRows(from: manifests, collections: collections, addons: addons)
         guard !rows.isEmpty else {
             loadError = "None of your addons publish a browsable catalog."
             return
@@ -197,26 +235,28 @@ final class HomeViewModel: ObservableObject {
         await fillRows()
     }
 
-    /// Collections live on the backend, not in a manifest, so a guest has
-    /// none. A failure here is quiet: the home screen still has its catalogs.
+    /// The account's collections, then any imported by link on this device.
+    /// A failure here is quiet: the home screen still has its catalogs.
     private func loadCollections(session: AppSession, profile: Profile) async {
-        guard case .signedIn = session.state,
-              let configuration = session.configuration,
-              let token = await session.validAccessToken()
-        else {
-            collections = []
-            return
+        var fetched: [MediaCollection] = []
+        if case .signedIn = session.state,
+           let configuration = session.configuration,
+           let token = await session.validAccessToken() {
+            fetched = (try? await CollectionsDirectory.collections(
+                configuration: configuration,
+                accessToken: token,
+                profileID: profile.effectiveAddonProfileID
+            )) ?? []
         }
-
-        let fetched = try? await CollectionsDirectory.collections(
-            configuration: configuration,
-            accessToken: token,
-            profileID: profile.effectiveAddonProfileID
-        )
+        // The account's copy wins if the same collection is in both.
+        for imported in await ImportedLinks.collections(profileID: profile.effectiveAddonProfileID)
+        where !fetched.contains(where: { $0.id == imported.id }) {
+            fetched.append(imported)
+        }
         // A collection whose folders all point at addons this profile no
         // longer has installed would open on an empty screen, so it is not
         // offered at all.
-        collections = (fetched ?? [])
+        collections = fetched
             .map { collection in
                 MediaCollection(
                     id: collection.id,
@@ -302,38 +342,104 @@ final class HomeViewModel: ObservableObject {
     }
 
     private static func buildRows(
-        from manifests: [(url: String, manifest: AddonManifest)]
+        from manifests: [(url: String, manifest: AddonManifest)],
+        collections: [MediaCollection],
+        addons: AddonIndex
     ) -> [CatalogRow] {
+        let folders = collections.flatMap(\.folders)
+        // A folder narrowed to one genre shows only part of its catalog, so
+        // the whole catalog still earns a row of its own. Some addons write
+        // "None" for no genre.
+        let collected = Set(
+            folders.flatMap(\.addonSources).compactMap { source -> String? in
+                guard let catalog = source.addonCatalog,
+                      ["", "none"].contains(catalog.genre?.trimmed.lowercased() ?? "")
+                else { return nil }
+                return "\(catalog.addonID)|\(catalog.type.lowercased())|\(catalog.catalogID)"
+            }
+        )
+        let collectedNames = collectedNames(in: folders, addons: addons)
         var rows: [CatalogRow] = []
+        var collectedCount = 0
         for (url, manifest) in manifests {
+            // Which types each catalog name covers, so only a name that is
+            // used twice has to say which one it is.
+            var types: [String: Set<String>] = [:]
             for catalog in manifest.catalogs where !catalog.needsUserInput {
-                rows.append(
-                    CatalogRow(
-                        id: "\(manifest.id)|\(catalog.type)|\(catalog.id)",
-                        title: title(for: catalog),
-                        addonName: manifest.name,
-                        addonBaseURL: url,
-                        type: catalog.type,
-                        catalogID: catalog.id
-                    )
+                types[baseTitle(for: catalog).lowercased(), default: []].insert(catalog.type.lowercased())
+            }
+            for catalog in manifest.catalogs where !catalog.needsUserInput {
+                let isShared = (types[baseTitle(for: catalog).lowercased()]?.count ?? 0) > 1
+                var row = CatalogRow(
+                    id: "\(manifest.id)|\(catalog.type)|\(catalog.id)",
+                    title: title(for: catalog, isShared: isShared),
+                    addonName: manifest.name,
+                    addonBaseURL: url,
+                    type: catalog.type,
+                    catalogID: catalog.id
                 )
-                if rows.count >= maxRows { return rows }
+                // Personal rows lead Home whether or not they're collected.
+                row.isInCollection = row.personal == nil && (
+                    collected.contains("\(manifest.id)|\(catalog.type.lowercased())|\(catalog.id)")
+                        || collectedNames.contains(comparableName(baseTitle(for: catalog)))
+                )
+                if row.isInCollection {
+                    guard collectedCount < maxCollectionRows else { continue }
+                    collectedCount += 1
+                }
+                rows.append(row)
+                if rows.count - collectedCount >= maxRows { return rows }
             }
         }
         return rows
     }
 
-    /// Cinemeta names its movie and series catalogs identically, so the type
-    /// goes in the title unless the addon already put it there.
-    private static func title(for catalog: AddonCatalog) -> String {
-        let base = catalog.name?.trimmingCharacters(in: .whitespaces).nilIfEmpty
+    /// What the folders go by: their own titles, and the names of catalogs in
+    /// them that are plainly the same thing. Two addons can each have an
+    /// "Apple TV+" list, so a folder built from one still covers the other's.
+    private static func collectedNames(in folders: [CollectionFolder], addons: AddonIndex) -> Set<String> {
+        var names = Set<String>()
+        for folder in folders {
+            let title = comparableName(folder.title)
+            guard title.count > 2 else { continue }
+            names.insert(title)
+            for source in folder.addonSources {
+                guard let ref = source.addonCatalog,
+                      let catalog = addons.catalog(addonID: ref.addonID, type: ref.type, catalogID: ref.catalogID)
+                else { continue }
+                let name = comparableName(baseTitle(for: catalog))
+                guard name.count > 2, name.contains(title) || title.contains(name) else { continue }
+                names.insert(name)
+            }
+        }
+        return names
+    }
+
+    /// "Apple TV+", "Apple TV" and "Apple TV+ Series" all compare as one name.
+    private static func comparableName(_ name: String) -> String {
+        name.lowercased()
+            .replacing(/[\s·]+(movies?|series|(tv )?shows?)\s*$/, with: "")
+            .filter { $0.isLetter || $0.isNumber }
+    }
+
+    private static func baseTitle(for catalog: AddonCatalog) -> String {
+        catalog.name?.trimmingCharacters(in: .whitespaces).nilIfEmpty
             ?? catalog.id.capitalized
+    }
+
+    /// Cinemeta names its movie and series catalogs identically, so the type
+    /// goes in the title when two catalogs share a name, unless the addon
+    /// already put it there. "Popular Movies" reads as a phrase; a longer name
+    /// doesn't, so there the type is set apart.
+    private static func title(for catalog: AddonCatalog, isShared: Bool) -> String {
+        let base = baseTitle(for: catalog)
+        guard isShared || !base.contains(" ") else { return base }
         let label = typeLabel(catalog.type)
         if base.localizedCaseInsensitiveContains(label)
             || base.localizedCaseInsensitiveContains(catalog.type) {
             return base
         }
-        return "\(base) \(label)"
+        return base.contains(" ") ? "\(base) · \(label)" : "\(base) \(label)"
     }
 
     static func typeLabel(_ type: String) -> String {
@@ -350,6 +456,10 @@ final class HomeViewModel: ObservableObject {
     private func fillRows() async {
         let client = client
         let descriptors = rows.map { ($0.id, $0.addonBaseURL, $0.type, $0.catalogID) }
+
+        // The hero waits for the recommendations only, not the slowest row.
+        var heroStarted = recommendationsSettled
+        if heroStarted { rebuildHero() }
 
         await withTaskGroup(of: (String, CatalogRow.Content).self) { group in
             for (id, baseURL, type, catalogID) in descriptors {
@@ -369,6 +479,10 @@ final class HomeViewModel: ObservableObject {
             for await (id, content) in group {
                 guard let index = rows.firstIndex(where: { $0.id == id }) else { continue }
                 rows[index].content = content
+                if !heroStarted, recommendationsSettled {
+                    heroStarted = true
+                    rebuildHero()
+                }
             }
         }
 
@@ -380,56 +494,106 @@ final class HomeViewModel: ObservableObject {
 }
 
 extension HomeViewModel {
-    /// Builds the hero carousel. Only titles with a wide backdrop qualify —
-    /// a stretched poster behind the title treatment looks broken — and one
-    /// title per row keeps the rotation varied rather than showing the top
-    /// five of the same catalog.
-    /// The hero is built for the viewer: titles similar to what they're at
-    /// least halfway through on Continue Watching — never those titles
-    /// themselves. The catalogs only fill it when there's nothing to go on,
-    /// so Home is never left without one.
+    private var recommendationRows: [CatalogRow] {
+        rows.filter { $0.personal == .recommendations }
+    }
+
+    /// Every recommendations row has answered, or there are none.
+    private var recommendationsSettled: Bool {
+        !rows.isEmpty && recommendationRows.allSatisfy { $0.content != .loading }
+    }
+
+    /// Builds the hero carousel: the top recommendations, then the newest
+    /// titles. A viewer whose addons recommend nothing gets titles similar to
+    /// what they're watching instead, and the catalogs fill whatever is still
+    /// empty, so Home is never left without a hero.
     private func rebuildHero() {
+        // Before then there is nothing to build from, and a hero put up early
+        // would be swapped out under the viewer a moment later.
+        guard recommendationsSettled else { return }
+
+        let lists = recommendationRows.map { row in
+            row.items.map { HeroItem(item: $0, addonBaseURL: row.addonBaseURL) }
+        }
         let seeds = continueWatching.filter { resume in
             let p = resume.progress
             return p.durationSeconds > 0 && p.positionSeconds / p.durationSeconds >= 0.4
         }
-        heroJob?.cancel()
-        guard !seeds.isEmpty else {
-            if heroItems != catalogHeroItems { heroItems = catalogHeroItems }
-            return
-        }
         let watchingIDs = Set(continueWatching.map(\.progress.contentID))
         let apiKey = TmdbSettings.shared.effectiveAPIKey
+
+        heroJob?.cancel()
         heroJob = Task { [weak self] in
-            var lists: [(String, [MetaItem])] = []
-            await withTaskGroup(of: (Int, String, [MetaItem]).self) { group in
-                for (i, seed) in seeds.prefix(5).enumerated() {
-                    group.addTask {
-                        let found = await UpcomingTitles.shared.similar(
-                            toIMDb: seed.progress.contentID, media: seed.progress.contentType, apiKey: apiKey)
-                        return (i, seed.addonBaseURL, found)
-                    }
-                }
-                var byIndex: [Int: (String, [MetaItem])] = [:]
-                for await (i, addon, found) in group { byIndex[i] = (addon, found) }
-                lists = byIndex.keys.sorted().compactMap { byIndex[$0] }
+            async let newTitles = UpcomingTitles.shared.newest(
+                limit: Self.maxHeroItems, apiKey: apiKey)
+
+            var recommended = Self.interleaved(lists)
+            if recommended.isEmpty {
+                recommended = Self.interleaved(await Self.similarTitles(to: Array(seeds.prefix(5)), apiKey: apiKey))
             }
-            guard !Task.isCancelled, let self else { return }
-            // Round-robin, so each watched title gets a say before any gets two.
             var seen = watchingIDs
-            var picked: [HeroItem] = []
-            var depth = 0
-            while picked.count < Self.maxHeroItems, depth < 6 {
-                for (addon, items) in lists where depth < items.count {
-                    let item = items[depth]
-                    guard seen.insert(item.id).inserted else { continue }
-                    picked.append(HeroItem(item: item, addonBaseURL: addon))
-                    if picked.count >= Self.maxHeroItems { break }
-                }
-                depth += 1
+            var picked = await Self.heroReady(
+                recommended, limit: Self.heroRecommendations, reason: .recommended, seen: &seen)
+
+            let cinemeta = AddonDirectory.defaultAddonURLs[0]
+            let newest = await newTitles.map { HeroItem(item: $0, addonBaseURL: cinemeta) }
+            picked += await Self.heroReady(newest, limit: Self.heroNewest, reason: .new, seen: &seen)
+
+            guard !Task.isCancelled, let self else { return }
+            if picked.count < Self.maxHeroItems {
+                picked += self.catalogHeroItems
+                    .filter { seen.insert($0.item.id).inserted }
+                    .prefix(Self.maxHeroItems - picked.count)
             }
-            let next = picked.isEmpty ? self.catalogHeroItems : picked
-            if next != self.heroItems { self.heroItems = next }
+            if !picked.isEmpty, picked != self.heroItems { self.heroItems = picked }
+        }
+    }
+
+    /// The first of each list, then the second of each, and so on, so films
+    /// and series both get a say.
+    private static func interleaved(_ lists: [[HeroItem]]) -> [HeroItem] {
+        (0..<(lists.map(\.count).max() ?? 0)).flatMap { depth in
+            lists.compactMap { depth < $0.count ? $0[depth] : nil }
+        }
+    }
+
+    /// The first `limit` titles not already in `seen` that have a backdrop.
+    private static func heroReady(
+        _ candidates: [HeroItem], limit: Int, reason: HeroItem.Reason, seen: inout Set<String>
+    ) async -> [HeroItem] {
+        // A few spare, for the ones without a backdrop.
+        var fresh: [HeroItem] = []
+        var ids = seen
+        for hero in candidates where fresh.count < limit * 2 {
+            if ids.insert(hero.item.id).inserted { fresh.append(hero) }
+        }
+        var ready: [Int: HeroItem] = [:]
+        await withTaskGroup(of: (Int, HeroItem?).self) { group in
+            for (index, hero) in fresh.enumerated() {
+                group.addTask {
+                    let item = await SynopsisCache.shared.heroReady(hero.item, addonBaseURL: hero.addonBaseURL)
+                    return (index, item.map { HeroItem(item: $0, addonBaseURL: hero.addonBaseURL, reason: reason) })
+                }
+            }
+            for await (index, hero) in group { ready[index] = hero }
+        }
+        let picked = Array(ready.keys.sorted().compactMap { ready[$0] }.prefix(limit))
+        seen.formUnion(picked.map(\.item.id))
+        return picked
+    }
+
+    private static func similarTitles(to seeds: [ContinueWatchingItem], apiKey: String) async -> [[HeroItem]] {
+        await withTaskGroup(of: (Int, [HeroItem]).self) { group in
+            for (index, seed) in seeds.enumerated() {
+                group.addTask {
+                    let found = await UpcomingTitles.shared.similar(
+                        toIMDb: seed.progress.contentID, media: seed.progress.contentType, apiKey: apiKey)
+                    return (index, found.map { HeroItem(item: $0, addonBaseURL: seed.addonBaseURL) })
+                }
+            }
+            var byIndex: [Int: [HeroItem]] = [:]
+            for await (index, found) in group { byIndex[index] = found }
+            return byIndex.keys.sorted().compactMap { byIndex[$0] }
         }
     }
 

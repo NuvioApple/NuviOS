@@ -2148,6 +2148,294 @@
    "logo": "https://www.stingray.com/wp-content/uploads/2023/12/stingray_zenlifebystingray_white.svg",
    "url": "https://lotus.stingray.com/manifest/zenlife-zen001-montreal/samsungtvplus/master.m3u8",
    "quality": "1080p"
+  },
+  {
+   "id": "ACCDigitalNetwork.us",
+   "name": "ACC Digital Network",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/V6Kaqha.png",
+   "url": "https://raycom-accdn-firetv.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "ACLCornholeTV.us",
+   "name": "ACL Cornhole TV",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/lBIq2ZD.png",
+   "url": "https://bbb-aclco-victoryplus.otteravision.com/bbb/aclco/aclco.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "AmericanNinjaWarrior.us",
+   "name": "American Ninja Warrior",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://raw.githubusercontent.com/RoqueDJ/iptv-svg/main/1792421696158.png",
+   "url": "https://d4whmvwm0rdvi.cloudfront.net/10007/99951318/hls/master.m3u8?ads._fw_app_bundle=web.xumo.com&ads._fw_app_store_url=&ads._fw_content_category=&ads._fw_content_genre=&ads._fw_content_language=en&ads._fw_content_rating=&ads._fw_coppa=0&ads._fw_deviceMake=GitHubAction&ads._fw_deviceType=3-Connected_TV&ads._fw_device_model=PythonScript&ads._fw_did=a5090924-15b1-4b7f-b6cd-2f06e2ba51e1&ads._fw_is_lat=0&ads._fw_us_privacy=&ads._fw_vcid2=512116:a5090924-15b1-4b7f-b6cd-2f06e2ba51e1&ads.afid=405342864&ads.appName=XumoPlay&ads.appVersion=1.0.0&ads.asnw=169843&ads.channelId=99951318&ads.csid=xumo_web_NBCUAmericanNinjaWarrior_ssai_cro&ads.sfid=19647852&ads.xumo_channelId=99951318&ads.xumo_contentId=4063&ads.xumo_contentName=NBCUAmericanNinjaWarrior&ads.xumo_providerId=4063&ads.xumo_providerName=NBCUAmericanNinjaWarrior",
+   "quality": "1080p"
+  },
+  {
+   "id": "FUELTV.pt",
+   "name": "FUEL TV",
+   "group": "Sports",
+   "country": "PT",
+   "logo": "https://i.imgur.com/I8mviBy.png",
+   "url": "https://amg01074-fueltv-fueltvemeaen-rakuten-b6j62.amagi.tv/hls/amagi_hls_data_rakutenAA-fueltvemeaen/CDN/master.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "GamePlus.ca",
+   "name": "Game+",
+   "group": "Sports",
+   "country": "CA",
+   "logo": "https://i.imgur.com/Lj69WbR.png",
+   "url": "https://a-cdn.klowdtv.com/live2/fntsy_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "GloryKickboxing.us",
+   "name": "Glory Kickboxing Poland",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/tS7Ub7i.png",
+   "url": "https://6f972d29.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWV1X0dsb3J5S2lja2JveGluZ19ITFM/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "HBCUGOSports.us",
+   "name": "HBCU-GO Sports",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/TY6sx5W.png",
+   "url": "https://a-cdn.klowdtv.com/live3/hbcugo_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "HorseTV.it",
+   "name": "Horse TV",
+   "group": "Sports",
+   "country": "IT",
+   "logo": "https://i.imgur.com/nK4UUX4.png",
+   "url": "https://a-cdn.klowdtv.com/live2/horsetv_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "InTrouble.nl",
+   "name": "InTrouble",
+   "group": "Sports",
+   "country": "NL",
+   "logo": "https://i.imgur.com/a40chFI.png",
+   "url": "https://amg00861-amg00861c6-stirr-us-8229.playouts.now.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "ITVDeportes.mx",
+   "name": "ITV Deportes",
+   "group": "Sports",
+   "country": "MX",
+   "logo": "https://iili.io/J1kV1Bn.png",
+   "url": "https://thm-it-roku.otteravision.com/thm/it/it.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "LacrosseTV.us",
+   "name": "Lacrosse TV",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://yt3.googleusercontent.com/ytc/AIdro_m_xSJFydxZ9QBU-85OuchjmzS0Bo0_Tukmk7to8hBfyl8=s512-c-k-c0x00ffffff-no-rj",
+   "url": "https://a-cdn.klowdtv.com/live2/lsn_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "MMATVcom.ru",
+   "name": "MMA-TV.com",
+   "group": "Sports",
+   "country": "RU",
+   "logo": "https://i.imgur.com/QhdxNsB.png",
+   "url": "https://streams2.sofast.tv/vglive-sk-462904/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "NauticalChannel.it",
+   "name": "Nautical Channel",
+   "group": "Sports",
+   "country": "IT",
+   "logo": "https://i.imgur.com/2ByDyzL.png",
+   "url": "https://a-cdn.klowdtv.com/live2/nautical_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Pac12Insider.us",
+   "name": "Pac-12 Insider",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/736QREy.png",
+   "url": "https://pac12-firetv.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "RACERInternational.pl",
+   "name": "RACER International",
+   "group": "Sports",
+   "country": "PL",
+   "logo": "https://provider-static.plex.tv/epg/cms/production/dd4e5871-4347-49e3-9ea1-a8770ea9c518/RACER_Intl_logo_1500x1000.png",
+   "url": "https://amg00378-mavtv-amg00378c2-rakuten-us-1048.playouts.now.amagi.tv/playlist/amg00378-mavtvfast-motorsportsnetwork-rakutenus/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "RacerSelect.us",
+   "name": "Racer Select",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/CurtYvn.png",
+   "url": "https://amg00378-amg00378c4-freelivesports-emea-5637.playouts.now.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "RightNowTV.us",
+   "name": "Right Now TV",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/u8zXUOg.png",
+   "url": "https://a-cdn.klowdtv.com/live2/rightnowtv_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "SportsGrid.us",
+   "name": "SportsGrid",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/ulGKX30.png",
+   "url": "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "Strongman.us",
+   "name": "Strongman",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/bVQBF6R.png",
+   "url": "https://rightsboosterltd-scl-2-eu.rakuten.wurl.tv/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "StrongmanChampionsLeague.uk",
+   "name": "Strongman Champions League",
+   "group": "Sports",
+   "country": "UK",
+   "logo": "https://images-0.rakuten.tv/storage/global-live-channel/translation/artwork/30ccc088-dca7-4458-ad5a-328fef06e1ca-width200-quality90.png",
+   "url": "https://rightsboosterltd-scl-1-us.xumo.wurl.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "SwerveCombat.us",
+   "name": "Swerve Combat",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/eFZh7aG.png",
+   "url": "https://linear-253.frequency.stream/mt/roku/253/hls/master/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "SwerveSports.us",
+   "name": "Swerve Sports",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/GT0Yi2T.png",
+   "url": "https://a-cdn.klowdtv.com/live3/swervewomenssports_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "TraceSportStars.fr",
+   "name": "Trace Sport Stars",
+   "group": "Sports",
+   "country": "FR",
+   "logo": "https://i.imgur.com/FabFP5A.png",
+   "url": "https://lightning-tracesport-samsungau.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "TyCSports.ar",
+   "name": "TyC Sports",
+   "group": "Sports",
+   "country": "AR",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/54/TyC_Sports_logo.svg/960px-TyC_Sports_logo.svg.png",
+   "url": "https://amg26268-amg26268c14-freelivesports-emea-10267.playouts.now.amagi.tv/ts-us-e2-n2/playlist/amg26268-sportsstudio-tycsports-freelivesportsemea/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "WorldofFreesports.de",
+   "name": "World of Freesports",
+   "group": "Sports",
+   "country": "DE",
+   "logo": "https://i.imgur.com/lta5Mog.png",
+   "url": "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "WorldPokerTour.us",
+   "name": "World Poker Tour Poland",
+   "group": "Sports",
+   "country": "US",
+   "logo": "https://i.imgur.com/98kLMjj.png",
+   "url": "https://d39g1vxj2ef6in.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod-rakuten-stitched/playlist.m3u8?ads.xumo_channelId=88883102",
+   "quality": "1080p"
+  },
+  {
+   "id": "ClubbingTV.us",
+   "name": "Clubbing TV UK",
+   "group": "Music",
+   "country": "US",
+   "logo": "https://i.imgur.com/MyiA92q.png",
+   "url": "https://a-cdn.klowdtv.com/live3/clubbingtv_720p/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "MyTimeMovieNetwork.uk",
+   "name": "MyTime Movie Network",
+   "group": "Movies",
+   "country": "UK",
+   "logo": "https://i.imgur.com/pw4NZK1.png",
+   "url": "https://appletree-mytimeuk-rakuten.amagi.tv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "QwestTVJazzBeyond.fr",
+   "name": "Qwest TV Jazz & Beyond",
+   "group": "Music",
+   "country": "FR",
+   "logo": "https://i.imgur.com/89yWH5L.png",
+   "url": "https://samsungau-qwestjazz-samsungtv-zw2jc.amagi.tv/playlist/samsungau-qwestjazz-samsungtv/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "SoReal.us",
+   "name": "So... Real UK",
+   "group": "Lifestyle",
+   "country": "US",
+   "logo": "https://i.imgur.com/wZ2uj9d.png",
+   "url": "https://all3media-soreal-1-gb.samsung.wurl.tv/playlist.m3u8",
+   "quality": "720p"
+  },
+  {
+   "id": "Trailers.es",
+   "name": "Trailers UK",
+   "group": "Entertainment",
+   "country": "ES",
+   "logo": "https://i.imgur.com/RwZ1hCN.png",
+   "url": "https://amg01821-lovetvchannels-lovemagazineuk-samsungse-p1sf1.amagi.tv/playlist/amg01821-lovetvchannels-lovemagazineuk-samsungse/playlist.m3u8",
+   "quality": "1080p"
+  },
+  {
+   "id": "WaterBear.ch",
+   "name": "WaterBear",
+   "group": "Documentary",
+   "country": "CH",
+   "logo": "https://framerusercontent.com/images/41VQQ7F0fYlp1MX1N4Ixog5QnPI.png",
+   "url": "https://amg01415-waterbearnetwor-waterbear-samsunguk-1h0y8.amagi.tv/playlist/amg01415-waterbearnetwor-waterbear-samsunguk/playlist.m3u8",
+   "quality": "1080p"
   }
  ]
 }

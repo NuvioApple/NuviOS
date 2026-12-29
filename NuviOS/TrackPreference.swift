@@ -123,3 +123,38 @@ enum TrackPreference {
     /// language, so they belong on top of an understood dub.
     private static func isForced(_ track: MediaTrack) -> Bool { track.isForced }
 }
+
+/// What the viewer last chose for subtitles, kept between titles and launches.
+enum SubtitleMemory {
+    static let off = "off"
+    static let on = "on"
+
+    static var choice: String? {
+        get { UserDefaults.standard.string(forKey: "subtitleChoice") }
+        set { UserDefaults.standard.set(newValue, forKey: "subtitleChoice") }
+    }
+
+    static var scale: Double {
+        get { UserDefaults.standard.object(forKey: "subtitleScale") as? Double ?? 1 }
+        set { UserDefaults.standard.set(newValue, forKey: "subtitleScale") }
+    }
+
+    /// The subtitle track to show, letting the remembered choice override the
+    /// automatic one. "Off" never hides subtitles the viewer needs to follow
+    /// foreign dialogue.
+    static func apply(to selection: TrackPreference.Selection, textTracks: [MediaTrack]) -> MediaTrack? {
+        switch choice {
+        case nil:
+            return selection.subtitle
+        case off?:
+            let needed = selection.subtitlesForcedByLanguage || selection.subtitle?.isForced == true
+            return needed ? selection.subtitle : nil
+        case let language?:
+            // Borrow the language matching used for audio, with no audio at all.
+            let languages = language == on ? TrackPreference.preferredLanguages
+                : [Locale(identifier: language).language.languageCode?.identifier.lowercased() ?? language]
+            return TrackPreference.choose(audioTracks: [], textTracks: textTracks, languages: languages).subtitle
+                ?? selection.subtitle
+        }
+    }
+}
